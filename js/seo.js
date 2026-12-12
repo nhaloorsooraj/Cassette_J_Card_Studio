@@ -209,6 +209,49 @@
   schema.textContent = JSON.stringify(structuredData);
 
 
+// ================================================
+// WEBSITE STRUCTURED DATA — J CARD STUDIO
+// ================================================
+
+const websiteSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+
+  "name": "J Card Studio",
+
+  "alternateName": [
+    "J-Card Maker",
+    "Cassette Artwork Studio"
+  ],
+
+  "url": "https://nhaloorsooraj.github.io/Cassette_J_Card_Studio/",
+
+  "description":
+    "J Card Studio is a free online cassette J-card maker for designing cassette covers, tracklists, labels and printable cassette artwork.",
+
+  "inLanguage": "en",
+
+  "creator": {
+    "@type": "Person",
+    "name": "Sooraj Nhaloor"
+  }
+};
+
+// Insert WebSite schema into document
+
+let websiteScript = document.getElementById(
+  "jcard-website-schema"
+);
+
+if (!websiteScript) {
+  websiteScript = document.createElement("script");
+  websiteScript.type = "application/ld+json";
+  websiteScript.id = "jcard-website-schema";
+  document.head.appendChild(websiteScript);
+}
+
+websiteScript.textContent = JSON.stringify(websiteSchema);
+
   // ================================================
   // 10. DEBUG INFORMATION
   // ================================================
