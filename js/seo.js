@@ -6,7 +6,7 @@
  Website: Cassette J-Card Maker
 ====================================================
 */
-
+/* 
 (() => {
   "use strict";
 
@@ -261,3 +261,4 @@ websiteScript.textContent = JSON.stringify(websiteSchema);
   );
 
 })();
+*/
