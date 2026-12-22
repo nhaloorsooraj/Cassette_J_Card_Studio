@@ -1,1 +1,30 @@
+# Test output
 _project_browser_check/
+_project_check*
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+
+# Your own saved designs, exports and backups
+*.jcard
+*.pdf
+*.bak
+*.log
+
+# Editors, tools and system files
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Dependencies and caches
+node_modules/
+__pycache__/
+*.pyc

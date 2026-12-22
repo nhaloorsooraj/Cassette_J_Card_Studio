@@ -36,9 +36,9 @@ window.addEventListener('load', async () => {
     await projectStorage.save(large);
     check((await projectStorage.load()).artworkLibrary[1].dataUrl === largeImage, 'save and restore beyond localStorage limit');
     const bundled = structuredClone(snapshot);
-    bundled.state.jcard.layers[0].src = 'assets/logos/logo_lofi.jpg';
+    bundled.state.jcard.layers[0].src = 'assets/readme-banner.svg';
     const portable = await projectFiles.decode(await projectFiles.encode(bundled));
-    check(portable.state.jcard.layers[0].src.startsWith('data:image/jpeg;base64,'), 'bundled logo embedded in portable project');
+    check(portable.state.jcard.layers[0].src.startsWith('data:image/svg+xml;base64,'), 'bundled image embedded in portable project');
     const file = await projectFiles.encode(large);
     const decoded = await projectFiles.decode(file);
     check(decoded.artworkLibrary[1].dataUrl === largeImage, 'large project file round trip');
@@ -79,7 +79,7 @@ window.addEventListener('load', async () => {
     projectStorage.save = storageSave;
     await projectStorage.clear();
     check(await projectStorage.load() === null, 'reset clears browser save');
-    document.getElementById('section-cover-art').scrollIntoView();
+    showEditorTab('artwork');
     const controls = document.querySelector('.ca-controls');
     controls.style.width = '250px';
     const horizontal = document.getElementById('btnFlipHorizontal');

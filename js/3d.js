@@ -65,6 +65,10 @@ let baseDistance3d = 20;
 let autoRotate3d = false;
 let activeSide3d = 'A';
 let labelArtworkVisible3d = true;
+let tapeWindowVisible3d = true;
+let tapePlaying3d = false;
+let spinningReels3d = [];
+let studioEnvironment3d = null;
 let lastFrameTime3d = 0;
 
 // ── 2D Canvas Helpers for Textures ──────────────────────────────────────────
@@ -74,9 +78,20 @@ function makeLabelCanvas(pieceId) {
   if (!piece || typeof renderPieceToCanvas !== 'function') {
     throw new Error(`Cannot render cassette label "${pieceId}".`);
   }
-  const canvas = renderPieceToCanvas(pieceId, 220);
+  const canvas = renderPieceToCanvas(pieceId, 400);
   const context = canvas.getContext('2d');
   if (!context) throw new Error(`Could not prepare the "${pieceId}" label texture.`);
+  if (tapeWindowVisible3d && piece.reelWindow) {
+    // The dashed guide in the editor marks this opening.
+    const scale = canvas.width / piece.w, { x, y, w, h } = piece.reelWindow, radius = h / 2;
+    context.save();
+    context.globalCompositeOperation = 'destination-out';
+    context.beginPath();
+    context.arc((x - w / 2 + radius) * scale, y * scale, radius * scale, Math.PI / 2, Math.PI * 1.5);
+    context.arc((x + w / 2 - radius) * scale, y * scale, radius * scale, -Math.PI / 2, Math.PI / 2);
+    context.fill();
+    context.restore();
+  }
 
   return canvas;
 }
@@ -85,13 +100,13 @@ function makeLabelTexture(pieceId, isBack = false) {
   const canvas = makeLabelCanvas(pieceId);
   const texture = new THREE.CanvasTexture(canvas);
   texture.encoding = THREE.sRGBEncoding;
-  texture.anisotropy = Math.min(renderer3d ? renderer3d.capabilities.getMaxAnisotropy() : 4, 8);
+  texture.anisotropy = Math.min(renderer3d ? renderer3d.capabilities.getMaxAnisotropy() : 4, 16);
   texture.needsUpdate = true;
   return texture;
 }
 
 function makeJcardFrontCanvas() {
-  const source = renderPieceToCanvas('jcard', 220);
+  const source = renderPieceToCanvas('jcard', 400);
   const canvas = document.createElement('canvas');
   const sourceX = Math.round(((JCARD_FLAP_W + JCARD_SPINE_W) / JCARD_W) * source.width);
   const sourceWidth = Math.round((JCARD_FRONT_W / JCARD_W) * source.width);
@@ -104,7 +119,7 @@ function makeJcardFrontCanvas() {
 }
 
 function makeJcardSpineCanvas() {
-  const source = renderPieceToCanvas('jcard', 220);
+  const source = renderPieceToCanvas('jcard', 400);
   const canvas = document.createElement('canvas');
   const sourceX = Math.round((JCARD_FLAP_W / JCARD_W) * source.width);
   const sourceWidth = Math.round((JCARD_SPINE_W / JCARD_W) * source.width);
@@ -117,7 +132,7 @@ function makeJcardSpineCanvas() {
 }
 
 function makeJcardFlapCanvas() {
-  const source = renderPieceToCanvas('jcard', 220);
+  const source = renderPieceToCanvas('jcard', 400);
   const canvas = document.createElement('canvas');
   const sourceWidth = Math.round((JCARD_FLAP_W / JCARD_W) * source.width);
   canvas.width = sourceWidth;
@@ -131,25 +146,68 @@ function makeJcardFlapCanvas() {
 function makeCanvasTexture(canvas) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.encoding = THREE.sRGBEncoding;
-  texture.anisotropy = Math.min(renderer3d ? renderer3d.capabilities.getMaxAnisotropy() : 4, 8);
+  texture.anisotropy = Math.min(renderer3d ? renderer3d.capabilities.getMaxAnisotropy() : 4, 16);
   texture.needsUpdate = true;
+  return texture;
+}
+
+// Fine molded or paper grain, used as a bump map so highlights break up naturally.
+function makeGrainTexture(size, strength, repeat) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d');
+  const pixels = context.createImageData(size, size);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const value = 128 + (Math.random() - 0.5) * strength;
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value;
+    pixels.data[i + 3] = 255;
+  }
+  context.putImageData(pixels, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeat, repeat);
   return texture;
 }
 
 function makeLabelMaterial(texture) {
   return new THREE.MeshStandardMaterial({
     map: texture,
-    transparent: true,
-    alphaTest: 0.01,
-    roughness: 0.65,
-    metalness: 0.0,
-    toneMapped: false,
-    side: THREE.DoubleSide,
+    alphaTest: 0.4,
+    roughness: 0.62,
+    metalness: 0,
+    envMapIntensity: 0.9,
+    bumpMap: makeGrainTexture(256, 90, 5),
+    bumpScale: 0.0012,
     polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
-    depthWrite: false
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
+}
+
+// Clear plastic: a faint tint plus an additive layer that carries only the reflections,
+// so highlights stay bright however transparent the plastic is.
+function addClearPlastic(group, geometry, { tint = 0xdfe9ec, opacity = 0.07, position = [0, 0, 0], rotation = [0, 0, 0], roughness = 0.04 } = {}) {
+  const body = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    color: tint, roughness: 0.3, transparent: true, opacity, depthWrite: false, envMapIntensity: 0.9
+  }));
+  const gloss = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
+    color: 0x000000, roughness, metalness: 0, clearcoat: 1, clearcoatRoughness: roughness, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 0.55
+  }));
+  [body, gloss].forEach((mesh, index) => {
+    mesh.position.set(...position);
+    mesh.rotation.set(...rotation);
+    mesh.renderOrder = 20 + index;
+    group.add(mesh);
+  });
+}
+
+function extrude(shape, depth, bevel = 0, curveSegments = 40) {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelSegments: 4, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, curveSegments
+  });
+  geometry.translate(0, 0, -depth / 2);
+  return geometry;
 }
 
 // ── Cassette Geometry Builder ───────────────────────────────────────────────
@@ -171,336 +229,244 @@ function createRoundedRectShape(w, h, r) {
   return shape;
 }
 
-function buildCassette3d() {
-  const textureA = makeLabelTexture('label-a', false);
-  const textureB = makeLabelTexture('label-b', true);
+function circlePath(x, y, radius) {
+  const path = new THREE.Path();
+  path.absarc(x, y, radius, 0, Math.PI * 2, true);
+  return path;
+}
 
+function pillPath(width, height) {
+  const path = new THREE.Path(), radius = height / 2;
+  path.absarc(-width / 2 + radius, 0, radius, Math.PI * 1.5, Math.PI / 2, true);
+  path.absarc(width / 2 - radius, 0, radius, Math.PI / 2, -Math.PI / 2, true);
+  path.closePath();
+  return path;
+}
+
+// Wound tape seen from the side: hundreds of layers read as fine concentric rings.
+function makeTapeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1024;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#2b1a11';
+  context.fillRect(0, 0, 1024, 1024);
+  for (let radius = 100; radius < 512; radius += 1.6) {
+    const shade = 26 + Math.random() * 26;
+    context.strokeStyle = `rgb(${shade * 1.35}, ${shade * 0.85}, ${shade * 0.6})`;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(512, 512, radius, 0, Math.PI * 2);
+    context.stroke();
+  }
+  return makeCanvasTexture(canvas);
+}
+
+function buildCassette3d({ interactive = true } = {}) {
   const group = new THREE.Group();
+  const add = (geometry, material, x = 0, y = 0, z = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
 
-  // Materials
-  const shellColor = 0x222527; // Clean matte dark graphite
-  const shellMaterial = new THREE.MeshStandardMaterial({
-    color: shellColor,
-    roughness: 0.55,
-    metalness: 0.08
+  const plastic = new THREE.MeshPhysicalMaterial({
+    color: 0x0c0d0f, roughness: 0.58, metalness: 0, reflectivity: 0.32, envMapIntensity: 0.5,
+    bumpMap: makeGrainTexture(256, 110, 1.6), bumpScale: 0.0015
   });
-  const seamMaterial = new THREE.MeshStandardMaterial({
-    color: 0x141617,
-    roughness: 0.72
+  const smoothPlastic = new THREE.MeshPhysicalMaterial({ color: 0x1b1c1f, roughness: 0.28, clearcoat: 0.4, clearcoatRoughness: 0.2 });
+  const inner = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.9, side: THREE.DoubleSide });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc3c8ce, roughness: 0.24, metalness: 1 });
+  const hubPlastic = new THREE.MeshPhysicalMaterial({ color: 0xf1f0ea, roughness: 0.36, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  const tapeSide = new THREE.MeshStandardMaterial({ map: makeTapeTexture(), roughness: 0.34, metalness: 0.15 });
+  const tapeFace = new THREE.MeshStandardMaterial({ color: 0x3a2115, roughness: 0.16, metalness: 0.25 });
+  const felt = new THREE.MeshStandardMaterial({ color: 0xb98d5a, roughness: 1 });
+  const copper = new THREE.MeshStandardMaterial({ color: 0xc98a55, roughness: 0.3, metalness: 1 });
+
+  const width = CASSETTE.width, height = CASSETTE.height, depth = CASSETTE.bodyDepth;
+  const plate = 0.16, bottom = -height / 2, corner = 0.28;
+  const reelX = CASSETTE_MM.reelDistance / 2 * PREVIEW_SCALE, holeRadius = CASSETTE_MM.holeRadius * PREVIEW_SCALE;
+
+  // Two molded halves: face plates with reel holes and a tape window.
+  const face = createRoundedRectShape(width, height, corner);
+  face.holes.push(circlePath(-reelX, 0, holeRadius), circlePath(reelX, 0, holeRadius), pillPath(1.5, 0.58));
+  const faceGeometry = extrude(face, plate - 0.05, 0.025);
+  [-1, 1].forEach(side => add(faceGeometry, plastic, 0, 0, side * (depth / 2 - plate / 2)));
+
+  // Side walls, open along the head area at the bottom. The gap between halves is the seam.
+  const gap = 2.75, thick = 0.15, x = width / 2, y = height / 2, ix = x - thick, iy = y - thick, ic = corner - thick * 0.6;
+  const wall = new THREE.Shape();
+  wall.moveTo(gap, -y); wall.lineTo(x - corner, -y); wall.quadraticCurveTo(x, -y, x, -y + corner);
+  wall.lineTo(x, y - corner); wall.quadraticCurveTo(x, y, x - corner, y);
+  wall.lineTo(-x + corner, y); wall.quadraticCurveTo(-x, y, -x, y - corner);
+  wall.lineTo(-x, -y + corner); wall.quadraticCurveTo(-x, -y, -x + corner, -y);
+  wall.lineTo(-gap, -y); wall.lineTo(-gap, -iy); wall.lineTo(-ix + ic, -iy);
+  wall.quadraticCurveTo(-ix, -iy, -ix, -iy + ic); wall.lineTo(-ix, iy - ic); wall.quadraticCurveTo(-ix, iy, -ix + ic, iy);
+  wall.lineTo(ix - ic, iy); wall.quadraticCurveTo(ix, iy, ix, iy - ic); wall.lineTo(ix, -iy + ic);
+  wall.quadraticCurveTo(ix, -iy, ix - ic, -iy); wall.lineTo(gap, -iy); wall.closePath();
+  const half = depth / 2 - plate + 0.03;
+  const wallGeometry = extrude(wall, half - 0.03, 0.008, 12);
+  [-1, 1].forEach(side => add(wallGeometry, plastic, 0, 0, side * (half / 2 + 0.004)));
+  add(extrude(wall, 0.05, 0, 12), inner).scale.set(0.997, 0.997, 1);
+
+  // Raised head block with its capstan and locating holes.
+  const blockHeight = CASSETTE_MM.trapezoidH * PREVIEW_SCALE, half1 = CASSETTE_MM.trapezoidBottomW * PREVIEW_SCALE / 2, half2 = CASSETTE_MM.trapezoidTopW * PREVIEW_SCALE / 2;
+  const block = new THREE.Shape();
+  block.moveTo(-half2, bottom + 0.02); block.lineTo(half2, bottom + 0.02); block.lineTo(half1, bottom + blockHeight); block.lineTo(-half1, bottom + blockHeight); block.closePath();
+  [-2.35, 2.35].forEach(px => block.holes.push(circlePath(px, bottom + 0.36, 0.17)));
+  [-1.2, 1.2].forEach(px => {
+    const square = new THREE.Path();
+    square.moveTo(px - 0.17, bottom + 0.28); square.lineTo(px - 0.17, bottom + 0.62); square.lineTo(px + 0.17, bottom + 0.62); square.lineTo(px + 0.17, bottom + 0.28); square.closePath();
+    block.holes.push(square);
   });
-  const screwMaterial = new THREE.MeshStandardMaterial({
-    color: 0x90989e,
-    roughness: 0.28,
-    metalness: 0.85
-  });
-  const tapeMaterial = new THREE.MeshStandardMaterial({
-    color: 0x1c1410, // Dark magnetic tape
-    roughness: 0.35,
-    metalness: 0.2
-  });
-  const hubMaterial = new THREE.MeshStandardMaterial({
-    color: 0xe8e6de, // Cream white drive hub teeth
-    roughness: 0.42,
-    metalness: 0.05
-  });
-  const rollerMaterial = new THREE.MeshStandardMaterial({
-    color: 0xd2d5d0,
-    roughness: 0.35,
-    metalness: 0.1
-  });
+  const blockDepth = (CASSETTE.depth - depth) / 2 + 0.05;
+  const blockGeometry = extrude(block, blockDepth - 0.05, 0.025);
+  [-1, 1].forEach(side => add(blockGeometry, plastic, 0, 0, side * (depth / 2 + blockDepth / 2 - 0.05)));
+  // Dark lining behind the openings.
+  [-1, 1].forEach(side => add(new THREE.PlaneGeometry(5.6, 0.9), inner, 0, bottom + 0.5, side * (depth / 2 - plate - 0.01)));
+  add(new THREE.BoxGeometry(5.5, 0.03, depth - plate * 2), inner, 0, bottom + 0.75, 0);
 
-  // Precise Coordinates
-  // Reel holes are exactly centered vertically (Y = 0)
-  // Label center is offset by +3.0mm (Y = +0.3 in 3D) to match JCardMaker label design
-  const holeX = (CASSETTE_MM.reelDistance / 2) * PREVIEW_SCALE; // 2.2
-  const holeY = 0; // Exactly centered
-  const holeRadius = CASSETTE_MM.holeRadius * PREVIEW_SCALE; // 0.45
-
-  // 1. Main Upper Shell (8.8 mm thick) with ONLY the two reel holes (Nothing in the middle!)
-  const shellW = CASSETTE_MM.width * PREVIEW_SCALE;
-  const shellH = CASSETTE_MM.height * PREVIEW_SCALE;
-  const shellD = CASSETTE_MM.bodyDepth * PREVIEW_SCALE;
-  const cornerR = 2.5 * PREVIEW_SCALE;
-
-  const shellShape = createRoundedRectShape(shellW, shellH, cornerR);
-
-  // Add ONLY the two circular reel holes to shellShape (CLEAN - no middle window clutter)
-  [-holeX, holeX].forEach(rx => {
-    const hole = new THREE.Path();
-    hole.absarc(rx, holeY, holeRadius, 0, Math.PI * 2, true);
-    shellShape.holes.push(hole);
-  });
-
-  const shellGeom = new THREE.ExtrudeGeometry(shellShape, {
-    depth: shellD,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.02,
-    bevelThickness: 0.02,
-    curveSegments: 36
-  });
-  shellGeom.translate(0, 0, -shellD / 2);
-  const shellMesh = new THREE.Mesh(shellGeom, shellMaterial);
-  group.add(shellMesh);
-
-  // 2. Center Seam Line (Split-half shell perimeter)
-  const seamGeom = new THREE.ExtrudeGeometry(shellShape, {
-    depth: 0.015,
-    bevelEnabled: false,
-    curveSegments: 36
-  });
-  seamGeom.translate(0, 0, -0.015 / 2);
-  const seamMesh = new THREE.Mesh(seamGeom, seamMaterial);
-  group.add(seamMesh);
-
-  // 3. Lower Tape Path Trapezoid (12.0 mm thick - standard ISO 1134 projection)
-  // Sits below the label from bottomY up to bottomY + trapH (-1.39), entirely below the label (-1.35)
-  const trapBottomW = CASSETTE_MM.trapezoidBottomW * PREVIEW_SCALE;
-  const trapTopW = CASSETTE_MM.trapezoidTopW * PREVIEW_SCALE;
-  const trapH = CASSETTE_MM.trapezoidH * PREVIEW_SCALE;
-  const trapD = CASSETTE_MM.trapezoidDepth * PREVIEW_SCALE;
-  const bottomY = -shellH / 2;
-
-  const trapShape = new THREE.Shape();
-  trapShape.moveTo(-trapBottomW / 2, bottomY);
-  trapShape.lineTo(trapBottomW / 2, bottomY);
-  trapShape.lineTo(trapTopW / 2, bottomY + trapH);
-  trapShape.lineTo(-trapTopW / 2, bottomY + trapH);
-  trapShape.closePath();
-
-  // Head openings cutout at the bottom edge
-  const headHole = new THREE.Path();
-  headHole.moveTo(-0.7, bottomY);
-  headHole.lineTo(0.7, bottomY);
-  headHole.lineTo(0.7, bottomY + 0.5);
-  headHole.lineTo(-0.7, bottomY + 0.5);
-  headHole.closePath();
-  trapShape.holes.push(headHole);
-
-  const trapGeom = new THREE.ExtrudeGeometry(trapShape, {
-    depth: trapD,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.025,
-    bevelThickness: 0.025,
-    curveSegments: 24
-  });
-  trapGeom.translate(0, 0, -trapD / 2);
-  const trapMesh = new THREE.Mesh(trapGeom, shellMaterial);
-  group.add(trapMesh);
-
-  // Tape ribbon in bottom opening
-  const tapeRibbonGeom = new THREE.BoxGeometry(trapBottomW + 0.2, 0.38, 0.02);
-  const tapeRibbon = new THREE.Mesh(tapeRibbonGeom, tapeMaterial);
-  tapeRibbon.position.set(0, bottomY + 0.3, 0);
-  group.add(tapeRibbon);
-
-  // Corner guide rollers
-  [-1, 1].forEach(sign => {
-    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.45, 18), rollerMaterial);
+  // Tape crossing the head opening, with pressure pad and guide rollers.
+  add(new THREE.BoxGeometry(8.4, 0.012, 0.38), tapeFace, 0, bottom + 0.1, 0);
+  add(new THREE.BoxGeometry(1.7, 0.02, 0.3), copper, 0, bottom + 0.24, 0);
+  add(new THREE.BoxGeometry(0.5, 0.1, 0.3), felt, 0, bottom + 0.17, 0);
+  [-1, 1].forEach(side => {
+    const roller = add(new THREE.CylinderGeometry(0.24, 0.24, 0.42, 28), hubPlastic, side * 4.35, bottom + 0.36, 0);
     roller.rotation.x = Math.PI / 2;
-    roller.position.set(sign * (trapTopW / 2 - 0.25), bottomY + trapH * 0.45, 0);
-    group.add(roller);
   });
 
-  // 4. Two Reel Holes with Drive Teeth (Open pass-through holes - completely blank inside!)
-  [-holeX, holeX].forEach(rx => {
-    const reelGroup = new THREE.Group();
-    reelGroup.position.set(rx, holeY, 0);
-
-    // 6 Inward drive splines (teeth) along the rim of the hole
-    for (let s = 0; s < 6; s++) {
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, shellD * 0.95), hubMaterial);
-      const angle = (s * Math.PI) / 3;
-      tooth.position.set(Math.cos(angle) * (holeRadius - 0.05), Math.sin(angle) * (holeRadius - 0.05), 0);
-      tooth.rotation.z = angle;
-      reelGroup.add(tooth);
-    }
-
-    group.add(reelGroup);
+  // Hubs with six drive teeth and the wound tape around them.
+  const hub = new THREE.Shape();
+  hub.absarc(0, 0, 1.08, 0, Math.PI * 2, false);
+  const teeth = new THREE.Path();
+  const inside = 0.43, tip = 0.3, points = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI / 3, spread = 0.1, polar = (radius, a) => new THREE.Vector2(radius * Math.cos(a), radius * Math.sin(a));
+    points.push(polar(tip, angle - spread * 0.8), polar(tip, angle + spread * 0.8), polar(inside, angle + spread * 1.25));
+    for (let step = 1; step < 7; step++) points.push(polar(inside, angle + spread * 1.25 + step / 7 * (Math.PI / 3 - spread * 2.5)));
+    points.push(polar(inside, angle + Math.PI / 3 - spread * 1.25));
+  }
+  teeth.setFromPoints(points.reverse());
+  hub.holes.push(teeth);
+  const hubGeometry = extrude(hub, 0.42, 0.012);
+  [[-reelX, 2.16, 0.2], [reelX, 1.34, 0.75]].forEach(([px, radius, angle]) => {
+    const reel = new THREE.Group();
+    const hubMesh = new THREE.Mesh(hubGeometry, hubPlastic);
+    const ring = new THREE.Shape();
+    ring.absarc(0, 0, radius, 0, Math.PI * 2, false);
+    ring.holes.push(circlePath(0, 0, 1.08));
+    const pack = extrude(ring, 0.38, 0, 96), uv = pack.attributes.uv, position = pack.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + position.getX(i) / 4.4, 0.5 + position.getY(i) / 4.4);
+    const packMesh = new THREE.Mesh(pack, [tapeSide, tapeFace]);
+    hubMesh.castShadow = hubMesh.receiveShadow = packMesh.castShadow = packMesh.receiveShadow = true;
+    reel.add(hubMesh, packMesh);
+    reel.position.set(px, 0, 0);
+    reel.rotation.z = angle;
+    group.add(reel);
+    if (interactive) spinningReels3d.push(reel);
   });
+  // The hidden far wall of the window stays dark.
+  const windowPane = new THREE.PlaneGeometry(1.5, 0.58);
+  [-1, 1].forEach(side => addClearPlastic(group, windowPane, { position: [0, 0, side * (depth / 2 - 0.05)], rotation: [0, side < 0 ? Math.PI : 0, 0], tint: 0x9fb0b8, opacity: 0.12 }));
 
-  // 5. 5 Corner/Top Assembly Screws on the cassette shell
-  const screwPositions = [
-    [-shellW / 2 + 0.45, shellH / 2 - 0.4],
-    [shellW / 2 - 0.45, shellH / 2 - 0.4],
-    [-shellW / 2 + 0.45, -shellH / 2 + 0.55],
-    [shellW / 2 - 0.45, -shellH / 2 + 0.55],
-    [0, shellH / 2 - 0.38]
-  ];
-  screwPositions.forEach(([sx, sy]) => {
-    [-1, 1].forEach(sign => {
-      const screwHead = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.11, 0.04, 16),
-        screwMaterial
-      );
-      screwHead.rotation.x = Math.PI / 2;
-      screwHead.position.set(sx, sy, sign * (shellD / 2 + 0.01));
-
-      const slot1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.015), seamMaterial);
-      const slot2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.14, 0.015), seamMaterial);
-      slot1.position.set(sx, sy, sign * (shellD / 2 + 0.02));
-      slot2.position.set(sx, sy, sign * (shellD / 2 + 0.02));
-      group.add(screwHead, slot1, slot2);
+  // Five recessed screws per side.
+  const cross = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.6, metalness: 0.6 });
+  const head = new THREE.SphereGeometry(0.15, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+  head.scale(1, 0.32, 1); head.rotateX(Math.PI / 2);
+  const recess = new THREE.RingGeometry(0.145, 0.2, 32), slot = new THREE.BoxGeometry(0.15, 0.032, 0.02), slot2 = new THREE.BoxGeometry(0.032, 0.15, 0.02);
+  [[-x + 0.36, y - 0.33], [x - 0.36, y - 0.33], [-x + 0.36, -y + 0.42], [x - 0.36, -y + 0.42], [0, -y + 0.98]].forEach(([px, py], index) => [-1, 1].forEach(side => {
+    const screw = new THREE.Group(), base = index === 4 ? CASSETTE.depth / 2 : depth / 2;
+    [[recess, inner, 0.002], [head, steel, 0.001], [slot, cross, 0.042], [slot2, cross, 0.042]].forEach(([geometry, material, z]) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.z = z;
+      screw.add(mesh);
     });
+    screw.position.set(px, py, side * base);
+    if (side < 0) screw.rotation.y = Math.PI;
+    screw.rotation.z = 0.4 + px * 1.7;
+    group.add(screw);
+  }));
+
+  // Record-protect tabs and grip ribs.
+  [-1, 1].forEach(side => add(new THREE.BoxGeometry(0.55, 0.05, 0.3), inner, side * 4.1, y - 0.018, 0.12));
+  [-1, 1].forEach(side => { for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.02, 0.05, depth * 0.78), smoothPlastic, side * (x + 0.002), -0.5 + i * 0.2, 0); });
+
+  // Paper labels.
+  const labelGeometry = new THREE.PlaneGeometry(CASSETTE.labelW, CASSETTE.labelH);
+  [['frontLabel', 'label-a', 1], ['backLabel', 'label-b', -1]].forEach(([name, pieceId, side]) => {
+    const label = new THREE.Mesh(labelGeometry, makeLabelMaterial(makeLabelTexture(pieceId)));
+    label.name = name;
+    label.position.set(0, CASSETTE.labelCenterY, side * (depth / 2 + 0.006));
+    if (side < 0) label.rotation.y = Math.PI;
+    label.receiveShadow = true;
+    label.visible = labelArtworkVisible3d;
+    group.add(label);
   });
-
-  // 6. Labels A and B - Mapped on the exterior face of the cassette
-  const labelY = CASSETTE.labelCenterY; // 0.90
-  const labelGeom = new THREE.PlaneGeometry(CASSETTE.labelW, CASSETTE.labelH);
-  const labelZ = shellD / 2 + 0.02 + 0.008; // 0.468 - in front of shell 0.460!
-
-  // Side A Label on Front (+Z)
-  const frontLabel = new THREE.Mesh(labelGeom, makeLabelMaterial(textureA));
-  frontLabel.name = 'frontLabel';
-  frontLabel.position.set(0, labelY, labelZ);
-  frontLabel.renderOrder = 5;
-  group.add(frontLabel);
-
-  // Side B Label on Back (-Z) - ALWAYS PRESENT AND UN-MIRRORED!
-  const backLabel = new THREE.Mesh(labelGeom, makeLabelMaterial(textureB));
-  backLabel.name = 'backLabel';
-  backLabel.position.set(0, labelY, -labelZ);
-  backLabel.rotation.y = Math.PI;
-  backLabel.renderOrder = 5;
-  group.add(backLabel);
-
   return group;
 }
 
 // ── Closed Norelco Jewel Case Builder ───────────────────────────────────────
 
 function buildClosedCase3d() {
-  const frontTex = makeCanvasTexture(makeJcardFrontCanvas());
-  const spineTex = makeCanvasTexture(makeJcardSpineCanvas());
-  const flapTex = makeCanvasTexture(makeJcardFlapCanvas());
-
   const group = new THREE.Group();
+  const width = JCASE.width, height = JCASE.height, depth = JCASE.depth, wall = 0.11, corner = 0.12;
 
-  const caseW = JCASE.width;
-  const caseH = JCASE.height;
-  const caseD = JCASE.depth;
-
-  // Clear acrylic materials for the Norelco box
-  const clearLidMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xe8f4ee,
-    roughness: 0.12,
-    metalness: 0.02,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-    side: THREE.DoubleSide
+  // Folded J-card: cover, spine and back flap as thin sheets of card stock.
+  const cardHeight = JCARD_H * PREVIEW_SCALE, frontW = JCARD_FRONT_W * PREVIEW_SCALE, spineW = JCARD_SPINE_W * PREVIEW_SCALE, flapW = JCARD_FLAP_W * PREVIEW_SCALE;
+  const left = -width / 2 + wall + 0.02, frontZ = depth / 2 - wall - 0.02, backZ = frontZ - spineW;
+  const paperGrain = makeGrainTexture(256, 90, 5);
+  const printed = canvas => new THREE.MeshPhysicalMaterial({
+    map: makeCanvasTexture(canvas), roughness: 0.5, clearcoat: 0.12, clearcoatRoughness: 0.5, envMapIntensity: 0.9, bumpMap: paperGrain, bumpScale: 0.001
   });
-  const clearEdgeMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xc8dad3,
-    roughness: 0.18,
-    metalness: 0.06,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false
+  const paper = new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: 0.92 });
+  const sheet = (name, sheetWidth, canvas, position, turn) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sheetWidth, cardHeight, 0.025), [paper, paper, paper, paper, printed(canvas), paper]);
+    mesh.name = name;
+    mesh.position.set(...position);
+    mesh.rotation.y = turn;
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  sheet('closedCaseFrontArtwork', frontW, makeJcardFrontCanvas(), [left + frontW / 2, 0, frontZ], 0);
+  sheet('closedCaseSpine', spineW, makeJcardSpineCanvas(), [left, 0, frontZ - spineW / 2], -Math.PI / 2);
+  sheet('closedCaseFlap', flapW, makeJcardFlapCanvas(), [left + flapW / 2, 0, backZ], Math.PI);
+
+  // The cassette itself sits inside, visible through the back and sides.
+  const cassette = buildCassette3d({ interactive: false });
+  cassette.rotation.z = Math.PI / 2;
+  cassette.scale.set(1, 1, 0.93);
+  cassette.position.set(0.06, 0, frontZ - spineW / 2);
+  group.add(cassette);
+
+  // Clear polystyrene: lid and tray plates, side walls split by the lid seam.
+  const plateShape = createRoundedRectShape(width, height, corner);
+  const plateGeometry = extrude(plateShape, wall - 0.05, 0.025, 12);
+  [-1, 1].forEach(side => addClearPlastic(group, plateGeometry, { position: [0, 0, side * (depth / 2 - wall / 2)], opacity: side > 0 ? 0.05 : 0.09 }));
+  const frame = createRoundedRectShape(width, height, corner), hole = createRoundedRectShape(width - wall * 2, height - wall * 2, corner / 2);
+  frame.holes.push(new THREE.Path(hole.getPoints(8).reverse()));
+  const lidDepth = depth * 0.42, trayDepth = depth - wall * 2 - lidDepth - 0.02;
+  addClearPlastic(group, extrude(frame, lidDepth, 0, 12), { position: [0, 0, depth / 2 - wall - lidDepth / 2], opacity: 0.15 });
+  addClearPlastic(group, extrude(frame, trayDepth, 0, 12), { position: [0, 0, -depth / 2 + wall + trayDepth / 2], opacity: 0.2, tint: 0xcfdadd });
+
+  // Light collects along the cut edges of clear plastic.
+  const edge = new THREE.MeshStandardMaterial({ color: 0xf4fbfd, roughness: 0.12, transparent: true, opacity: 0.3, depthWrite: false, envMapIntensity: 1 });
+  const strip = (w, h, d, px, py, pz) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edge);
+    mesh.position.set(px, py, pz);
+    mesh.renderOrder = 24;
+    group.add(mesh);
+  };
+  [-1, 1].forEach(sx => [-1, 1].forEach(sz => strip(0.03, height - corner * 2, 0.03, sx * (width / 2 - 0.02), 0, sz * (depth / 2 - 0.02))));
+  [-1, 1].forEach(sy => [-1, 1].forEach(sz => strip(width - corner * 2, 0.03, 0.03, 0, sy * (height / 2 - 0.02), sz * (depth / 2 - 0.02))));
+
+  // Hinge pivots, thumb ribs and the two spindle posts that lock the reels.
+  const pivot = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 32), post = new THREE.CylinderGeometry(0.27, 0.33, 0.6, 24);
+  [-1, 1].forEach(side => {
+    addClearPlastic(group, pivot, { position: [-width / 2 + 0.42, side * (height / 2 + 0.01), -depth / 2 + 0.42], opacity: 0.3 });
+    addClearPlastic(group, post, { position: [0.06, side * CASSETTE_MM.reelDistance / 2 * PREVIEW_SCALE, -depth / 2 + 0.4], rotation: [Math.PI / 2, 0, 0], opacity: 0.25 });
   });
-  const paperBackingMaterial = new THREE.MeshStandardMaterial({
-    color: 0xf6f3eb,
-    roughness: 0.88
-  });
-
-  // 1. Clear Outer Shell Box (Lid & Tray)
-  const outerBoxGeom = new THREE.BoxGeometry(caseW, caseH, caseD);
-  const outerBox = new THREE.Mesh(outerBoxGeom, clearLidMaterial);
-  group.add(outerBox);
-
-  // Edge frames / rails representing wall thickness
-  const wall = 0.08;
-  const rails = [
-    [wall, caseH, caseD, -caseW / 2 + wall / 2, 0],
-    [wall, caseH, caseD, caseW / 2 - wall / 2, 0],
-    [caseW, wall, caseD, 0, caseH / 2 - wall / 2],
-    [caseW, wall, caseD, 0, -caseH / 2 + wall / 2]
-  ];
-  rails.forEach(([w, h, d, rx, ry]) => {
-    const railMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), clearEdgeMaterial);
-    railMesh.position.set(rx, ry, 0);
-    group.add(railMesh);
-  });
-
-  // Side hinge barrels near bottom
-  [-1, 1].forEach(sign => {
-    const hinge = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, 0.65, 16),
-      clearEdgeMaterial
-    );
-    hinge.position.set(sign * (caseW / 2 + 0.02), -caseH * 0.32, 0);
-    group.add(hinge);
-  });
-
-  // Two spindle holding prongs in the back tray
-  [-1, 1].forEach(sign => {
-    const prong = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.38, 0.45, 0.5, 20),
-      clearEdgeMaterial
-    );
-    prong.rotation.x = Math.PI / 2;
-    prong.position.set(0, sign * (CASSETTE_MM.reelDistance * PREVIEW_SCALE / 2), -caseD / 2 + 0.3);
-    group.add(prong);
-  });
-
-  // 2. Realistic J-Card Wrapped Inside the Case
-  const cardH = JCARD_H * PREVIEW_SCALE;
-  const frontW = JCARD_FRONT_W * PREVIEW_SCALE;
-  const spineW = JCARD_SPINE_W * PREVIEW_SCALE;
-  const flapW = JCARD_FLAP_W * PREVIEW_SCALE;
-
-  const cardZFront = caseD / 2 - wall - 0.01;
-  const cardZBack = cardZFront - spineW;
-
-  // A. Front Cover Panel
-  const frontMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(frontW, cardH),
-    new THREE.MeshStandardMaterial({ map: frontTex, roughness: 0.75, toneMapped: false, side: THREE.FrontSide })
-  );
-  frontMesh.name = 'closedCaseFrontArtwork';
-  frontMesh.position.set(-caseW / 2 + wall + frontW / 2, 0, cardZFront);
-  group.add(frontMesh);
-
-  // Front panel paper backing
-  const frontBacking = new THREE.Mesh(new THREE.PlaneGeometry(frontW, cardH), paperBackingMaterial);
-  frontBacking.rotation.y = Math.PI;
-  frontBacking.position.set(frontMesh.position.x, 0, cardZFront - 0.005);
-  group.add(frontBacking);
-
-  // B. Spine Panel (folds 90 degrees along left edge)
-  const spineMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(spineW, cardH),
-    new THREE.MeshStandardMaterial({ map: spineTex, roughness: 0.75, toneMapped: false, side: THREE.FrontSide })
-  );
-  spineMesh.name = 'closedCaseSpine';
-  spineMesh.rotation.y = -Math.PI / 2;
-  spineMesh.position.set(-caseW / 2 + wall, 0, cardZFront - spineW / 2);
-  group.add(spineMesh);
-
-  // Spine paper backing facing inside
-  const spineBacking = new THREE.Mesh(new THREE.PlaneGeometry(spineW, cardH), paperBackingMaterial);
-  spineBacking.rotation.y = Math.PI / 2;
-  spineBacking.position.set(-caseW / 2 + wall + 0.004, 0, cardZFront - spineW / 2);
-  group.add(spineBacking);
-
-  // C. Back Flap Panel (folds 90 degrees around to back of case - completely clean, NO screws!)
-  const flapMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(flapW, cardH),
-    new THREE.MeshStandardMaterial({ map: flapTex, roughness: 0.75, toneMapped: false, side: THREE.FrontSide })
-  );
-  flapMesh.name = 'closedCaseFlap';
-  flapMesh.rotation.y = Math.PI;
-  flapMesh.position.set(-caseW / 2 + wall + flapW / 2, 0, cardZBack);
-  group.add(flapMesh);
-
-  // Flap paper backing facing inside
-  const flapBacking = new THREE.Mesh(new THREE.PlaneGeometry(flapW, cardH), paperBackingMaterial);
-  flapBacking.position.set(flapMesh.position.x, 0, cardZBack + 0.004);
-  group.add(flapBacking);
-
+  for (let i = -3; i <= 3; i++) strip(0.025, 0.03, lidDepth * 0.7, width / 2 + 0.005, i * 0.16, depth / 2 - wall - lidDepth / 2);
   return group;
 }
 
@@ -514,15 +480,15 @@ function makeSoftShadow(dimensions) {
   if (!context) throw new Error('Could not create contact shadow.');
 
   const gradient = context.createRadialGradient(128, 128, 12, 128, 128, 128);
-  gradient.addColorStop(0, 'rgba(28, 38, 34, 0.35)');
-  gradient.addColorStop(0.5, 'rgba(28, 38, 34, 0.12)');
-  gradient.addColorStop(1, 'rgba(28, 38, 34, 0)');
+  gradient.addColorStop(0, 'rgba(12, 15, 20, 0.62)');
+  gradient.addColorStop(0.5, 'rgba(12, 15, 20, 0.2)');
+  gradient.addColorStop(1, 'rgba(12, 15, 20, 0)');
   context.fillStyle = gradient;
   context.fillRect(0, 0, 256, 256);
 
   const texture = new THREE.CanvasTexture(canvas);
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(dimensions.width * 1.4, dimensions.width * 0.95),
+    new THREE.PlaneGeometry(dimensions.width * 1.5, dimensions.width * 0.8),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
@@ -541,6 +507,7 @@ function disposeObject3d(object) {
       const materials = Array.isArray(child.material) ? child.material : [child.material];
       materials.forEach(mat => {
         if (mat.map) mat.map.dispose();
+        if (mat.bumpMap) mat.bumpMap.dispose();
         mat.dispose();
       });
     }
@@ -569,7 +536,7 @@ function setSide3d(side) {
   }
 
   // Smoothly turn cassette to face the chosen side (Both labels stay visible!)
-  const baseAngle = 0.04;
+  const baseAngle = CASE_MODES_3D.has(displayMode3d) ? 0.5 : -0.24;
   targetRotation3d.y = side === 'A' ? baseAngle : baseAngle + Math.PI;
 }
 
@@ -641,18 +608,18 @@ function setProductMode3d(mode) {
   const title = document.getElementById('modal3dTitle');
   if (title) {
     title.textContent = mode === 'cassette'
-      ? 'Cassette labels (Sides A & B)'
-      : 'Cassette case · J-card cover';
+      ? 'Your cassette'
+      : 'Your cassette case';
   }
 
-  targetRotation3d.x = CASE_MODES_3D.has(mode) ? -0.16 : -0.08;
-  targetRotation3d.y = CASE_MODES_3D.has(mode) ? 0.28 : 0.04;
+  targetRotation3d.x = CASE_MODES_3D.has(mode) ? 0.14 : 0.16;
+  targetRotation3d.y = CASE_MODES_3D.has(mode) ? 0.5 : -0.24;
   resizeRenderer3d();
 }
 
 function resetView3d() {
   setSide3d('A');
-  const defaultRotation = CASE_MODES_3D.has(displayMode3d) ? { x: -0.16, y: 0.28 } : { x: -0.08, y: 0.04 };
+  const defaultRotation = CASE_MODES_3D.has(displayMode3d) ? { x: 0.14, y: 0.5 } : { x: 0.16, y: -0.24 };
   rotation3d = { ...defaultRotation };
   targetRotation3d = { ...defaultRotation };
   position3d = { x: 0, y: 0 };
@@ -699,43 +666,73 @@ function resizeRenderer3d() {
   const halfWidth = productWidth / 2 + 0.35;
   const halfFov = (CAMERA_FOV * Math.PI) / 360;
 
-  baseDistance3d = (Math.max(halfHeight, halfWidth / camera3d.aspect) / Math.tan(halfFov)) * 1.45;
+  baseDistance3d = (Math.max(halfHeight, halfWidth / camera3d.aspect) / Math.tan(halfFov)) * 1.72;
   updateZoomTarget();
 }
 
 // ── WebGL Engine Initialization ─────────────────────────────────────────────
 
 function startRenderer3d(body) {
-  renderer3d = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer3d = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer3d.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer3d.setClearColor(0x000000, 0);
+  renderer3d.shadowMap.enabled = true;
+  renderer3d.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer3d.outputEncoding = THREE.sRGBEncoding;
   renderer3d.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer3d.toneMappingExposure = 1.05;
+  renderer3d.toneMappingExposure = 1;
   body.appendChild(renderer3d.domElement);
 
   scene3d = new THREE.Scene();
   camera3d = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 100);
   camera3d.position.set(0, 0, targetDistance3d);
 
-  // Studio lighting
-  scene3d.add(new THREE.HemisphereLight(0xf6faf7, 0x82948b, 0.65));
-
-  const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.45);
-  keyLight.position.set(-4, 7, 8);
-  scene3d.add(keyLight);
-
-  const fillLight = new THREE.DirectionalLight(0xdcf2e8, 0.52);
-  fillLight.position.set(6, 2, 5);
-  scene3d.add(fillLight);
-
-  const rimLight = new THREE.DirectionalLight(0xffffff, 0.85);
-  rimLight.position.set(0, 3, -7);
-  scene3d.add(rimLight);
+  setupStudio3d();
 
   inputController3d = new AbortController();
   wireControls3d(renderer3d.domElement, inputController3d.signal);
   resizeRenderer3d();
+}
+
+// A photo studio: softboxes for reflections, one shadow-casting key light and a paper sweep.
+function setupStudio3d() {
+  const studio = new THREE.Scene();
+  const panel = (w, h, intensity, position, color = 0xffffff) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide }));
+    mesh.position.set(...position);
+    mesh.lookAt(0, 0, 0);
+    studio.add(mesh);
+  };
+  const room = new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16), new THREE.MeshBasicMaterial({ color: 0x1d2024, side: THREE.BackSide }));
+  studio.add(room);
+  panel(14, 7, 5, [-5, 15, 7]);
+  panel(3.5, 16, 4.5, [-16, 3, 6], 0xfff4e6);
+  panel(2, 16, 4, [16, 2, 3], 0xe8f1ff);
+  panel(9, 3, 3, [5, 7, -16]);
+  panel(12, 12, 0.55, [3, 1, 20]);
+  panel(26, 10, 0.25, [0, -14, 4]);
+  const generator = new THREE.PMREMGenerator(renderer3d);
+  studioEnvironment3d = generator.fromScene(studio, 0.02);
+  scene3d.environment = studioEnvironment3d.texture;
+  generator.dispose();
+  disposeObject3d(studio);
+
+  const sweep = document.createElement('canvas');
+  sweep.width = 512; sweep.height = 512;
+  const context = sweep.getContext('2d'), glow = context.createRadialGradient(256, 210, 20, 256, 256, 400);
+  glow.addColorStop(0, '#d9dde3'); glow.addColorStop(0.55, '#adb4be'); glow.addColorStop(1, '#737b87');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 512, 512);
+  scene3d.background = makeCanvasTexture(sweep);
+
+  const key = new THREE.DirectionalLight(0xfff7ee, 1.3);
+  key.position.set(-5, 8, 10);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
+  key.shadow.bias = -0.0006;
+  key.shadow.normalBias = 0.012;
+  key.shadow.radius = 3;
+  scene3d.add(key);
 }
 
 function wireControls3d(canvas, signal) {
@@ -807,6 +804,7 @@ function animate3d(time) {
   }
   camera3d.position.set(0, 0, targetDistance3d);
   camera3d.lookAt(0, 0, 0);
+  if (tapePlaying3d) spinningReels3d.forEach((reel, index) => { reel.rotation.z -= delta * (index ? 2.2 : 1.4); });
   renderer3d.render(scene3d, camera3d);
 }
 
@@ -843,6 +841,7 @@ function openPreview3d() {
   try {
     if (!renderer3d) startRenderer3d(body);
 
+    spinningReels3d = [];
     const nextProduct = buildCassette3d();
     const nextClosedCase = buildClosedCase3d();
 
@@ -907,6 +906,10 @@ function closePreview3d() {
   isDragging3d = false;
   if (product3d) disposeObject3d(product3d);
   product3d = null;
+  spinningReels3d = [];
+  if (scene3d?.background) scene3d.background.dispose();
+  studioEnvironment3d?.dispose();
+  studioEnvironment3d = null;
   rotatingProduct3d = null;
   scene3d = null;
   camera3d = null;
@@ -927,6 +930,34 @@ document.getElementById('modal3d')?.addEventListener('click', event => {
 document.getElementById('view3d_sideA')?.addEventListener('click', () => setSide3d('A'));
 document.getElementById('view3d_sideB')?.addEventListener('click', () => setSide3d('B'));
 document.getElementById('view3d_label')?.addEventListener('click', () => setLabelArtworkVisible3d(!labelArtworkVisible3d));
+document.getElementById('view3d_window')?.addEventListener('click', function() {
+  tapeWindowVisible3d = !tapeWindowVisible3d;
+  this.classList.toggle('active', tapeWindowVisible3d);
+  this.setAttribute('aria-pressed', String(tapeWindowVisible3d));
+  // Swap only the label textures, keeping the current view.
+  product3d?.traverse(child => {
+    if (child.name !== 'frontLabel' && child.name !== 'backLabel') return;
+    child.material.map.dispose();
+    child.material.map = makeLabelTexture(child.name === 'frontLabel' ? 'label-a' : 'label-b');
+  });
+});
+document.getElementById('view3d_play')?.addEventListener('click', function() {
+  tapePlaying3d = !tapePlaying3d;
+  this.textContent = tapePlaying3d ? 'Stop tape' : 'Play tape';
+  this.classList.toggle('active', tapePlaying3d);
+  this.setAttribute('aria-pressed', String(tapePlaying3d));
+});
+document.getElementById('view3d_photo')?.addEventListener('click', () => {
+  if (!renderer3d) return;
+  renderer3d.render(scene3d, camera3d);
+  renderer3d.domElement.toBlob(blob => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = displayMode3d === 'cassette' ? 'cassette.png' : 'cassette case.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  });
+});
 document.getElementById('view3d_cassette')?.addEventListener('click', () => setProductMode3d('cassette'));
 document.getElementById('view3d_closedCase')?.addEventListener('click', () => setProductMode3d('closed-case'));
 document.getElementById('view3d_reset')?.addEventListener('click', resetView3d);

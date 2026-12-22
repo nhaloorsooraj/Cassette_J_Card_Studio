@@ -47,7 +47,7 @@ const projectFiles = (() => {
       for(const layer of snapshot.state[piece.id].layers){
         if(!layer || !supported.includes(layer.type) || typeof layer.id !== 'string' ||
           !Number.isFinite(layer.x) || !Number.isFinite(layer.y)) throw new Error('The project contains invalid layers.');
-        for(const key of ['w', 'h', 'r', 'size', 'rotation', 'opacity', 'maxW']){
+        for(const key of ['w', 'h', 'r', 'size', 'rotation', 'opacity', 'maxW', 'strokeWidth', 'thickness']){
           if(layer[key] !== undefined && !Number.isFinite(layer[key])) throw new Error('The project contains invalid layer dimensions.');
         }
         if(layer.type === 'image' && (typeof layer.src !== 'string' || !layer.src || !(layer.w > 0) || !(layer.h > 0))){
@@ -68,6 +68,10 @@ const projectFiles = (() => {
         !asset || typeof asset.dataUrl !== 'string' || !asset.dataUrl.startsWith('data:image/')))){
         throw new Error('The project contains an invalid image library.');
       }
+    }
+    if(snapshot.fonts !== undefined && (!Array.isArray(snapshot.fonts) || snapshot.fonts.some(font =>
+      !font || !/^file:[a-z0-9]+:./.test(font.id) || !/^data:font\/[a-z0-9]+;base64,/.test(font.dataUrl)))){
+      throw new Error('The project contains an invalid font.');
     }
     return snapshot;
   }
@@ -98,7 +102,7 @@ const projectFiles = (() => {
     let offset = 12 + length;
     const assets = manifest.assets.map(asset => {
       if(!Number.isSafeInteger(asset.size) || asset.size < 0 || offset + asset.size > file.size ||
-        typeof asset.prefix !== 'string' || !/^data:image\/[^,]+;base64,$/.test(asset.prefix)) {
+        typeof asset.prefix !== 'string' || !/^data:(?:image|font)\/[^,]+;base64,$/.test(asset.prefix)) {
         throw new Error('The project contains an incomplete image.');
       }
       const blob = file.slice(offset, offset + asset.size);
@@ -137,7 +141,7 @@ const projectFiles = (() => {
       if(!handle && window.showSaveFilePicker){
         handle = await window.showSaveFilePicker({ suggestedName: name, types });
       }
-      status.textContent = 'Saving projectÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦';
+      status.textContent = 'Saving project…';
       const snapshot = getProjectSnapshot();
       const blob = await encode(snapshot);
       if(handle){
@@ -173,6 +177,7 @@ const projectFiles = (() => {
     await restoreSavedProject(snapshot);
     await window.restoreArtworkLibrary();
     window.restoreLogoLibrary();
+    await window.loadProjectFonts(snapshot);
     renderTracksUI(resetHistory);
     for(const [id, key] of Object.entries({
       chkShowArtist: 'showArtist', chkShowTrackNum: 'showTrackNum', chkShowDuration: 'showDuration',
@@ -235,5 +240,5 @@ const projectFiles = (() => {
     catch(error){ alert('Could not open the project. ' + error.message); }
     finally{ setBusy(false); }
   });
-  return { encode, decode, apply, save, openFile };
+  return { encode, decode, apply, save, openFile, forgetFile: () => { currentHandle = null; } };
 })();

@@ -15,6 +15,7 @@ window.ensureTypographyOption = (id, value) => {
 };
 
 window.refreshTypographyPreview = () => {
+  window.renderFontList();
   const preview = document.getElementById('fontLivePreview');
   const group = selectedTrackLayers();
   const layer = selectedLayer();
@@ -81,7 +82,8 @@ function filterFontFamilies(){
     if(!option.hidden) matches++;
   });
   document.getElementById('fontSearchStatus').textContent = query
-    ? matches ? `${matches} matching font${matches === 1 ? '' : 's'}` : 'No matching fonts. Clear the search or add a PC font.' : '';
+    ? matches ? `${matches} matching font${matches === 1 ? '' : 's'}` : 'No matching fonts. Add one below, or clear the search.' : '';
+  window.renderFontList();
 }
 document.getElementById('fontSearch').addEventListener('input', filterFontFamilies);
 document.getElementById('btnClearFontSearch').addEventListener('click', () => {

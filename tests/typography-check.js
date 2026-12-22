@@ -35,7 +35,7 @@ window.runTypographyChecks = async check => {
   check(defaultFontSettings.size === 2 && document.getElementById('fontEditingTarget').textContent === 'Style for new text', 'no-selection controls edit new-text style');
   addNewTextLayer(); closeInlineEdit();
   check(selectedLayer().size === 2 && selectedLayer().fontWeight === 400, 'new text uses the chosen preset');
-  document.getElementById('typographyCard').scrollIntoView({block:'start'});
+  showEditorTab('text');
   const panel = document.getElementById('typographyCard');
   check(panel.scrollWidth <= panel.clientWidth + 1, 'typography panel has no horizontal overflow');
   panel.style.width = '260px'; panel.style.boxSizing = 'border-box';
