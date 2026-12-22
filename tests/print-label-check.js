@@ -96,6 +96,16 @@ window.runPrintLabelChecks = async check => {
   }finally{ window.jspdf=originalPDF; renderPieceToCanvas=originalRenderer; renderFoldedJcardCanvas=originalFolded; closePrintPreview(); }
   document.getElementById('printResetSize').click();
   check(printLayout.labelA.w===89 && printLayout.labelA.h===45, 'reset restores standard label dimensions');
+  restorePrintLayout(null);
+  const apart=()=>{const r=Object.values(printLayout);return r.every((a,i)=>a.x>=0&&a.y>=0&&a.x+a.w<=297&&a.y+a.h<=210&&r.every((b,j)=>i===j||!printItemsTouch(a,b)));};
+  check(addPrintCopies(['labelA'])==='added' && !!printLayout['labelA-2'] && apart(), 'copy goes into blank space without overlapping');
+  restorePrintLayout(null);
+  check(!!addPrintCopies(['card','labelA','labelB']) && Object.keys(printLayout).length===6 && apart(), 'a second full set fits on one A4 page');
+  const withCopies=JSON.stringify(getProjectSnapshot().print.layout);
+  restorePrintLayout(null); restorePrintLayout(JSON.parse(withCopies));
+  const saved=JSON.parse(withCopies);
+  check(Object.keys(saved).every(key=>['x','y','w','h','turn'].every(field=>saved[key][field]===printLayout[key]?.[field])) && document.querySelectorAll('.print-page-copy').length===3, 'copies restore from a saved project');
+  restorePrintLayout(null);
   setManualPrintPlacement(false);
   check(document.getElementById('printDimensions').hidden, 'manual dimension annotations hide outside manual placement');
 };

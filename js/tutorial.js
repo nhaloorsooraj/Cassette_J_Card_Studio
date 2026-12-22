@@ -8,12 +8,17 @@
     {
       target: '#pieceTabs',
       title: 'Choose a piece',
-      text: 'Switch between the J-card front, J-card back, and the two cassette labels. Each piece keeps its own layers.'
+      text: 'These small pictures are the J-card front, the J-card back, and the two cassette labels. Pick one to work on it. Each piece keeps its own layers.'
     },
     {
       target: '#projectDetails',
       title: 'Set up your project',
       text: 'Enter the album and artist names, then add or edit tracks below. Track changes update the artwork automatically.'
+    },
+    {
+      target: '#styleGrid',
+      title: 'Pick a cassette style',
+      text: 'One tap recolors every piece and sets matching fonts and artwork. Below the styles you can edit the colors and change the layout of the piece you are looking at.'
     },
     {
       target: '#btnAddTextLayer',
@@ -27,8 +32,8 @@
     },
     {
       target: '#section-shapes',
-      title: 'Add colored shapes',
-      text: 'Add a line, square, or circle. Select a shape to change its color independently, then drag or resize it on the canvas.'
+      title: 'Add shapes',
+      text: 'Add a line, square, or circle. Give it a fill, an outline or both, then drag or resize it on the card.'
     },
     {
       target: '#layerStack',
@@ -37,28 +42,28 @@
     },
     {
       target: '#studioLogosGrid',
-      title: 'Add production logos',
-      text: 'Choose a built-in logo or upload your own. Uploaded production logos stay in this gallery so you can reuse them.'
+      title: 'Add a logo',
+      text: 'Choose a built-in logo or add your own. Logos you add stay in this gallery so you can reuse them.'
     },
     {
       target: '#lblBevelEnabled',
       title: 'Adjust cassette label cuts',
-      text: 'On Label A or Label B, turn the corner bevel on or off, choose top and bottom cuts, and adjust the bevel size.'
+      text: 'On Side A or Side B, turn the corner bevel on or off, choose top and bottom cuts, and adjust the bevel size.'
     },
     {
       target: '#btnLayout',
-      title: 'Guides and piece layout',
-      text: 'Open Layout to switch pieces or control fold lines, cut lines, grid, and measurement units.'
+      title: 'Guides and grid',
+      text: 'Open Guides to control fold lines, cut lines, the grid, snapping, and measurement units.'
     },
     {
-      target: '#canvasZoom',
+      target: '#btnZoomReset',
       title: 'Zoom and appearance',
-      text: 'Zoom the canvas with these controls or the mouse wheel over the canvas. Dark mode changes the editor appearance, not print colors.'
+      text: 'Zoom with these buttons or the mouse wheel over the card. Select the percentage to fit the piece to the window. Background color and dark mode are in the menu and never change what prints.'
     },
     {
       target: '#exportBtn',
       title: 'Save and export',
-      text: 'Save your project on this device, or export the finished artwork for printing. You can reopen this tutorial whenever you need it.'
+      text: 'Your design is saved in this browser as you work. Save a file to keep it safe or move it to another device, or preview the A4 page and export it as a PDF. You can reopen this tutorial whenever you need it.'
     }
   ];
 
@@ -147,6 +152,8 @@
   function getStepTarget(step){
     const node = document.querySelector(step.target);
     if(!node) return null;
+    const fold = node.closest('details');
+    if(fold) fold.open = true;
     if(step.target === '#lblBevelEnabled') return node.closest('label') || node;
     return node;
   }
@@ -224,6 +231,8 @@
     overlay.next.textContent = activeStep === steps.length - 1 ? 'Finish' : 'Next';
 
     const target = getStepTarget(step);
+    const panel = target?.closest('.tab-panel');
+    if(panel) window.showEditorTab(panel.dataset.panel);
     if(target){
       target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     } else {

@@ -57,7 +57,22 @@ function updateCanvasZoom(){
   const resetButton = document.getElementById('btnZoomReset');
   if(resetButton) resetButton.textContent = `${Math.round(canvasZoom * 100)}%`;
   renderSelectionOverlay();
+  updateLayerToolbar();
 }
+
+// Keep the whole piece visible until the user picks a zoom level.
+let autoFitCanvas = true;
+function fitCanvasToStage(){
+  if(!autoFitCanvas) return;
+  const p = currentPiece();
+  const style = getComputedStyle(stage);
+  const frame = canvasWrap.offsetWidth - canvas.offsetWidth;
+  const width = stage.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - frame;
+  const height = stage.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - frame;
+  canvasZoom = Math.min(1.25, Math.max(0.15, Math.min(width / (p.w * MM_PX), height / (p.h * MM_PX))));
+  updateCanvasZoom();
+}
+new ResizeObserver(fitCanvasToStage).observe(stage);
 
 function resizeCanvasForPiece(){
   const p = currentPiece();
@@ -67,10 +82,12 @@ function resizeCanvasForPiece(){
   canvas.height = hPx * dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   updateCanvasZoom();
+  fitCanvasToStage();
 }
 
 function setCanvasZoom(value){
-  canvasZoom = Math.min(2, Math.max(0.5, value));
+  autoFitCanvas = false;
+  canvasZoom = Math.min(2, Math.max(0.3, value));
   updateCanvasZoom();
 }
 document.getElementById('canvasZoom')?.addEventListener('input', event => {
@@ -78,7 +95,10 @@ document.getElementById('canvasZoom')?.addEventListener('input', event => {
 });
 document.getElementById('btnZoomOut')?.addEventListener('click', () => setCanvasZoom(canvasZoom - 0.1));
 document.getElementById('btnZoomIn')?.addEventListener('click', () => setCanvasZoom(canvasZoom + 0.1));
-document.getElementById('btnZoomReset')?.addEventListener('click', () => setCanvasZoom(1));
+document.getElementById('btnZoomReset')?.addEventListener('click', () => {
+  autoFitCanvas = true;
+  fitCanvasToStage();
+});
 canvasWrap.addEventListener('wheel', event => {
   event.preventDefault();
   const zoomStep = event.deltaY < 0 ? 0.1 : -0.1;
@@ -216,7 +236,7 @@ window.isImageCropActive = layerId => imageCropLayerId === layerId;
 
 function render(){
   window.refreshTypographyPreview?.();
-  window.projectHistory?.scheduleUpdate();
+  window.projectHistory?.scheduleUpdate(); window.queuePiecePreviews?.();
   window.refreshDeletedItems?.();
   const p = currentPiece();
   const s = currentState();
@@ -316,6 +336,7 @@ function render(){
   }
   renderLayerStack();
   if(window.syncShapeColorControl) window.syncShapeColorControl();
+  window.updateBackdrop?.();
 }
 
 function getLayerStackLabel(layer){
@@ -368,6 +389,26 @@ function renderLayerStack(){
     name.className = 'layer-stack-name';
     name.textContent = getLayerStackLabel(layer);
     row.append(thumb, name);
+    for(const [key, on, off] of [['hidden', 'Show', 'Hide'], ['locked', 'Unlock', 'Lock']]){
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `layer-flag layer-${key}`;
+      button.setAttribute('aria-pressed', String(!!layer[key]));
+      button.title = `${layer[key] ? on : off} ${getLayerStackLabel(layer)}`;
+      button.setAttribute('aria-label', button.title);
+      button.innerHTML = key === 'hidden'
+        ? `<svg class="icon" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>${layer.hidden ? '<path d="M3 2l19 19-1.4 1.4L1.6 3.4z"/>' : ''}</svg>`
+        : `<svg class="icon" viewBox="0 0 24 24"><path fill-rule="evenodd" d="${layer.locked ? 'M18 9h-1V7A5 5 0 0 0 7 7v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM9 7a3 3 0 0 1 6 0v2H9z' : 'M18 9H9V7a3 3 0 0 1 5.8-1h2.1A5 5 0 0 0 7 7v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zm0 11H6v-9h12z'}"/></svg>`;
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        pushHistory();
+        layer[key] = !layer[key];
+        if(key === 'hidden' && layer.hidden && selectedLayerId === layer.id){ selectedLayerId = null; window.clearFontPanel?.(); window.syncImageControls?.(); }
+        render();
+        updateLayerToolbar();
+      });
+      row.append(button);
+    }
 
     row.addEventListener('click', () => {
       selectedTrackGroup = null;
@@ -430,8 +471,12 @@ function renderLayerStack(){
   });
 }
 
-function drawLayer(layer){
+function drawLayer(layer, ctx = canvas.getContext('2d')){
+  if(layer.hidden) return;
   ctx.save();
+  // Canvas shadows ignore the transform, so scale them to match the target's resolution.
+  const transform = ctx.getTransform();
+  const pixelScale = Math.hypot(transform.a, transform.b);
   const cx = layer.x*MM_PX, cy = layer.y*MM_PX;
   ctx.translate(cx,cy);
   ctx.rotate((layer.rotation||0) * Math.PI/180);
@@ -442,7 +487,7 @@ function drawLayer(layer){
     const weight = (layer.bold || layer.fontWeight >= 700) ? (layer.fontWeight||700) : (layer.fontWeight||400);
     const style = layer.italic ? 'italic' : 'normal';
     const variant = layer.smallCaps ? 'small-caps ' : '';
-    const size = layer.size * MM_PX;
+    let size = layer.size * MM_PX;
     ctx.font = `${style} ${variant}${weight} ${size}px ${fontDef.css}`;
     ctx.fillStyle = layer.color;
     ctx.textBaseline = 'middle';
@@ -454,31 +499,32 @@ function drawLayer(layer){
     // Apply small caps: shrink size for lowercase
     const textContent = applyCase(String(layer.text), layer.textCase || (layer.allCaps ? 'upper' : 'none'));
     const lines = textContent.split('\n');
+    if(layer.fitW > 0){
+      const widest = Math.max(...lines.map(line => ctx.measureText(line).width + (line.length - 1) * ls));
+      if(widest > layer.fitW * MM_PX){
+        size *= layer.fitW * MM_PX / widest;
+        ctx.font = `${style} ${variant}${weight} ${size}px ${fontDef.css}`;
+      }
+    }
     const lh = size * (layer.lineHeight || 1.25);
     const totalH = lh * (lines.length - 1);
 
     lines.forEach((ln, i) => {
       const y = -totalH/2 + i*lh;
-      if(ls !== 0){
-        drawTextWithSpacing(ctx, ln, 0, y, ls);
-      } else {
-        ctx.fillText(ln, 0, y);
-      }
-      // Shadow
+      ctx.save();
       if(layer.shadow){
-        ctx.save();
         ctx.shadowColor = 'rgba(0,0,0,0.4)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetX = 2;
-        ctx.shadowOffsetY = 2;
-        ctx.fillText(ln, 0, y);
-        ctx.restore();
+        ctx.shadowBlur = 4 * pixelScale;
+        ctx.shadowOffsetX = 2 * pixelScale;
+        ctx.shadowOffsetY = 2 * pixelScale;
       }
+      drawTextWithSpacing(ctx, ln, 0, y, ls);
+      ctx.restore();
       // Outline
       if(layer.outline){
         ctx.strokeStyle = layer.outlineColor || '#000000';
         ctx.lineWidth = 1.5;
-        ctx.strokeText(ln, 0, y);
+        drawTextWithSpacing(ctx, ln, 0, y, ls, 'strokeText');
       }
     });
 
@@ -487,17 +533,10 @@ function drawLayer(layer){
 
   } else if(layer.type === 'rect'){
     const w = layer.w*MM_PX, h = layer.h*MM_PX;
-    ctx.fillStyle = layer.fill;
-    if(layer.strokeOnly){
-      ctx.strokeStyle = layer.fill; ctx.lineWidth = 2; ctx.strokeRect(-w/2,-h/2,w,h);
-    } else {
-      ctx.fillRect(-w/2,-h/2,w,h);
-    }
+    paintShape(layer, ctx, () => ctx.fillRect(-w/2,-h/2,w,h), () => ctx.strokeRect(-w/2,-h/2,w,h));
   } else if(layer.type === 'circle'){
-    const r = layer.r*MM_PX;
-    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2);
-    if(layer.strokeOnly){ ctx.strokeStyle=layer.fill; ctx.lineWidth=2; ctx.stroke(); }
-    else { ctx.fillStyle=layer.fill; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(0,0,layer.r*MM_PX,0,Math.PI*2);
+    paintShape(layer, ctx, () => ctx.fill(), () => ctx.stroke());
   } else if(layer.type === 'line'){
     const w = layer.w*MM_PX;
     ctx.strokeStyle = layer.fill; ctx.lineWidth = (layer.thickness||1)*MM_PX*0.35;
@@ -531,34 +570,42 @@ function drawLayer(layer){
     const weight = (layer.bold || (layer.fontWeight||0) >= 700) ? (layer.fontWeight||700) : (layer.fontWeight||400);
     const style = layer.italic ? 'italic' : 'normal';
     const variant = layer.smallCaps ? 'small-caps ' : '';
-    const size = (layer.size||3) * MM_PX;
+    let size = (layer.size||3) * MM_PX;
     ctx.font = `${style} ${variant}${weight} ${size}px ${fontDef.css}`;
     ctx.fillStyle = layer.color || '#1C1A16';
     ctx.textBaseline = 'top';
     ctx.textAlign = layer.align || 'center';
     if(layer.shadow){
       ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetX = 1.5;
-      ctx.shadowOffsetY = 1.5;
+      ctx.shadowBlur = 4 * pixelScale;
+      ctx.shadowOffsetX = 1.5 * pixelScale;
+      ctx.shadowOffsetY = 1.5 * pixelScale;
     }
+    const ls = layer.letterSpacing || 0;
     const maxW = (layer.maxW || 75) * MM_PX;
-    const lh = size * (layer.lineHeight || 1.35);
     let rawStr = String(layer.text || '');
     if(layer.allCaps || layer.textCase === 'upper') rawStr = rawStr.toUpperCase();
     const rawParagraphs = rawStr.split('\n');
-    const lines = [];
-    for(const p of rawParagraphs){
-      const words = p.split(' ');
-      let cur = '';
-      for(const w of words){
-        const test = cur ? cur + ' ' + w : w;
-        if(ctx.measureText(test).width > maxW && cur){
-          lines.push(cur); cur = w;
-        } else { cur = test; }
+    let lines, lh;
+    for(;;){
+      lines = [];
+      lh = size * (layer.lineHeight || 1.35);
+      for(const p of rawParagraphs){
+        const words = p.split(' ');
+        let cur = '';
+        for(const w of words){
+          const test = cur ? cur + ' ' + w : w;
+          if(ctx.measureText(test).width + (test.length-1)*ls > maxW && cur){
+            lines.push(cur); cur = w;
+          } else { cur = test; }
+        }
+        if(cur) lines.push(cur);
+        else if(rawParagraphs.length > 1) lines.push('');
       }
-      if(cur) lines.push(cur);
-      else if(rawParagraphs.length > 1) lines.push('');
+      // Shrink long lists until they fit the space reserved for them.
+      if(!(layer.fitH > 0) || lines.length * lh <= layer.fitH * MM_PX || size < MM_PX) break;
+      size *= .94;
+      ctx.font = `${style} ${variant}${weight} ${size}px ${fontDef.css}`;
     }
     if(lines.length === 0) lines.push('');
     const totalH = lh * lines.length;
@@ -568,9 +615,9 @@ function drawLayer(layer){
       if(layer.outline){
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = Math.max(1, size * 0.08);
-        ctx.strokeText(ln, tx, ty);
+        drawTextWithSpacing(ctx, ln, tx, ty, ls, 'strokeText');
       }
-      ctx.fillText(ln, tx, ty);
+      drawTextWithSpacing(ctx, ln, tx, ty, ls);
     });
     layer._w = maxW / MM_PX;
     layer._h = totalH / MM_PX;
@@ -580,7 +627,18 @@ function drawLayer(layer){
   ctx.restore();
 }
 
-function drawTextWithSpacing(ctx, text, x, y, spacing){
+// Outline-only shapes without their own outline color draw it in `fill`, as older projects do.
+function paintShape(layer, context, fill, stroke){
+  if(!layer.strokeOnly){ context.fillStyle = layer.fill; fill(); }
+  if(layer.strokeOnly || layer.stroke){
+    context.strokeStyle = layer.stroke || layer.fill;
+    context.lineWidth = (layer.strokeWidth ?? .25) * MM_PX;
+    stroke();
+  }
+}
+
+function drawTextWithSpacing(ctx, text, x, y, spacing, method = 'fillText'){
+  if(!spacing){ ctx[method](text, x, y); return; }
   const chars = [...text];
   let cx = x;
   // Adjust start for textAlign
@@ -590,7 +648,7 @@ function drawTextWithSpacing(ctx, text, x, y, spacing){
   const origAlign = ctx.textAlign;
   ctx.textAlign = 'left';
   chars.forEach(c=>{
-    ctx.fillText(c, cx, y);
+    ctx[method](c, cx, y);
     cx += ctx.measureText(c).width + spacing;
   });
   ctx.textAlign = origAlign;
@@ -755,70 +813,60 @@ function layerVisualCenter(layer){
   };
 }
 
-const HANDLE_SIZE = 6; // px on screen
+const HANDLE_SIZE = 6;
+// Handles keep their size on screen when the card is shown small.
+const handleScale = () => 1 / Math.min(1, canvas.offsetWidth / (canvas.width / (window.devicePixelRatio || 1)) || 1);
+// The rotate handle moves below an item that touches the top of the card, where it would be cut off.
+function rotateHandle(layer, left, right, halfHeight, reach){
+  const angle = (layer.rotation || 0) * Math.PI / 180, x = (left + right) / 2, piece = currentPiece();
+  const visible = y => {
+    const px = layer.x + x * Math.cos(angle) - y * Math.sin(angle), py = layer.y + x * Math.sin(angle) + y * Math.cos(angle);
+    return px > .8 && py > .8 && px < piece.w - .8 && py < piece.h - .8;
+  };
+  const above = -halfHeight - reach, below = halfHeight + reach;
+  return { x, y: !visible(above) && visible(below) ? below : above };
+}
 
 function drawSelection(layer, ctx){
-  const b = layerBounds(layer);
+  const b = layerBounds(layer), k = handleScale(), size = HANDLE_SIZE * k;
   ctx.save();
   ctx.translate(layer.x*MM_PX, layer.y*MM_PX);
   ctx.rotate((layer.rotation||0)*Math.PI/180);
   ctx.strokeStyle = '#3b82f6';
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([]);
+  ctx.lineWidth = 1.5 * k;
+  ctx.setLineDash(layer.locked ? [5 * k, 4 * k] : []);
   const w = b.w*MM_PX, h = b.h*MM_PX;
-  
   let left = -w/2, right = w/2;
   if (layer.type === 'text') {
     if (layer.align === 'left') { left = 0; right = w; }
     else if (layer.align === 'right') { left = -w; right = 0; }
   }
-  
   ctx.strokeRect(left, -h/2, w, h);
+  if(layer.locked){ ctx.restore(); return; }
 
-  // Corner handles (filled white, blue border)
-  const corners = [[left,-h/2], [right,-h/2], [left,h/2], [right,h/2]];
-  corners.forEach(([hx,hy])=>{
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(hx-HANDLE_SIZE/2, hy-HANDLE_SIZE/2, HANDLE_SIZE, HANDLE_SIZE);
-    ctx.strokeStyle = '#3b82f6';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(hx-HANDLE_SIZE/2, hy-HANDLE_SIZE/2, HANDLE_SIZE, HANDLE_SIZE);
-  });
-
-  if(layer.type !== 'image' || layer.freeTransform){
-    const edges = [[(left+right)/2,-h/2], [right,0], [(left+right)/2,h/2], [left,0]];
-    edges.forEach(([hx,hy])=>{
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(hx-HANDLE_SIZE/2, hy-HANDLE_SIZE/2, HANDLE_SIZE, HANDLE_SIZE);
-      ctx.strokeStyle = '#3b82f6';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(hx-HANDLE_SIZE/2, hy-HANDLE_SIZE/2, HANDLE_SIZE, HANDLE_SIZE);
-    });
-  }
-
-  // Rotate handle stalk and circular handle at top
-  const rotX = (left+right)/2;
-  const rotDist = 16;
-  ctx.beginPath();
-  ctx.moveTo(rotX, -h/2);
-  ctx.lineTo(rotX, -h/2 - rotDist);
-  ctx.strokeStyle = '#3b82f6';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(rotX, -h/2 - rotDist, 4.5, 0, Math.PI*2);
+  const middle = (left+right)/2;
+  const handles = [[left,-h/2], [right,-h/2], [left,h/2], [right,h/2]];
+  if(layer.type !== 'image' || layer.freeTransform) handles.push([middle,-h/2], [right,0], [middle,h/2], [left,0]);
   ctx.fillStyle = '#fff';
-  ctx.fill();
-  ctx.strokeStyle = '#3b82f6';
-  ctx.lineWidth = 1.5;
+  for(const [x, y] of handles){
+    ctx.fillRect(x-size/2, y-size/2, size, size);
+    ctx.strokeRect(x-size/2, y-size/2, size, size);
+  }
+  const turn = rotateHandle(layer, left/MM_PX, right/MM_PX, b.h/2, 16*k/MM_PX);
+  ctx.beginPath();
+  ctx.moveTo(middle, turn.y < 0 ? -h/2 : h/2);
+  ctx.lineTo(middle, turn.y*MM_PX);
   ctx.stroke();
-
+  ctx.beginPath();
+  ctx.arc(middle, turn.y*MM_PX, 4.5*k, 0, Math.PI*2);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 
 // --- Handle hit testing ---
 function hitHandle(mx, my, layer){
+  if(layer.locked) return null;
   const b = layerBounds(layer);
   const rad = -(layer.rotation||0)*Math.PI/180;
   const dx = mx - layer.x, dy = my - layer.y;
@@ -826,7 +874,7 @@ function hitHandle(mx, my, layer){
   const ly = dx*Math.sin(rad) + dy*Math.cos(rad);
 
   const hw = b.w/2, hh = b.h/2;
-  const hs = HANDLE_SIZE/MM_PX; // handle size in mm
+  const k = handleScale(), hs = HANDLE_SIZE*k/MM_PX; // handle size in mm
   
   let left = -hw, right = hw;
   if (layer.type === 'text') {
@@ -835,11 +883,10 @@ function hitHandle(mx, my, layer){
   }
 
   // Check rotate handle
-  const rotX = (left+right)/2;
-  const rotY = -hh - (16 / MM_PX);
-  if(Math.hypot(lx - rotX, ly - rotY) <= (6.5 / MM_PX)){
-    return 'rotate';
-  }
+  const turn = rotateHandle(layer, left, right, hh, 16*k/MM_PX);
+  if(Math.hypot(lx - turn.x, ly - turn.y) <= 7*k/MM_PX) return 'rotate';
+  // The middle of an item always moves it, however small it is.
+  if(Math.abs(lx - (left+right)/2) < b.w*.2 && Math.abs(ly) < hh*.4) return null;
 
   const corners = [
     {id:'tl', px:left, py:-hh},
@@ -898,10 +945,12 @@ function trackGroupBounds(){
 }
 
 // Pointer Events
-function hitTest(mx,my){
+function hitTest(mx,my,locked = false){
   const s = currentState();
+  let near = null;
   for(let i=s.layers.length-1;i>=0;i--){
     const layer = s.layers[i];
+    if(layer.hidden || layer.opacity === 0 || !!layer.locked !== locked) continue;
     const b = layerBounds(layer);
     const dx = mx - layer.x, dy = my - layer.y;
     const rad = -(layer.rotation||0)*Math.PI/180;
@@ -914,13 +963,17 @@ function hitTest(mx,my){
       else if (layer.align === 'right') { left = -b.w; right = 0; }
     }
     
-    if(lx >= left && lx <= right && Math.abs(ly) <= b.h/2) return layer;
+    if(lx < left || lx > right || Math.abs(ly) > b.h/2) continue;
+    if(layer.type !== 'text') return near?.layer || layer;
+    // Lines of text sit close together, so the line whose middle is nearest wins, or the selected one when they lie on each other.
+    const distance = Math.abs(ly) - (layer.id === selectedLayerId ? 1 : 0);
+    if(!near || distance < near.distance) near = { layer, distance };
   }
-  return null;
+  return near?.layer || null;
 }
 
 stage.addEventListener('pointerdown', (e)=>{
-  if(e.target.closest('button, input, textarea')) return;
+  if(e.target.closest('button, input, textarea, label')) return;
   stage.setPointerCapture(e.pointerId);
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / (window.devicePixelRatio || 1) / rect.width;
@@ -931,7 +984,7 @@ stage.addEventListener('pointerdown', (e)=>{
   const group = trackGroupBounds();
   if(group && x >= group.x && x <= group.x + group.w && y >= group.y && y <= group.y + group.h){
     dragState = { mode: 'trackGroup', startX: x, startY: y,
-      members: selectedTrackLayers().map(layer => ({ layer, x: layer.x, y: layer.y })) };
+      members: selectedTrackLayers().filter(layer => !layer.locked).map(layer => ({ layer, x: layer.x, y: layer.y })) };
     return;
   }
   selectedTrackGroup = null;
@@ -971,6 +1024,8 @@ stage.addEventListener('pointerdown', (e)=>{
           origW: layer.w, origH: layer.h,
           origCropBaseSize: layer.cropBaseSize ? { ...layer.cropBaseSize } : null,
           origR: layer.r,
+          origMaxW: layer.maxW || 40,
+          center: layerVisualCenter(layer),
           layer
         };
         return;
@@ -978,14 +1033,23 @@ stage.addEventListener('pointerdown', (e)=>{
     }
   }
 
-  const hit = hitTest(x,y);
-  if(hit){
+  // Locked items can be selected, so they can be unlocked, but only where nothing movable is above or below them.
+  const hit = hitTest(x,y) || hitTest(x,y,true);
+  if(hit && hit.id !== _inlineEditLayerId) closeInlineEdit();
+  if(hit?.locked){
+    selectedLayerId = hit.id;
+    dragState = { mode: 'locked', startX: x, startY: y, historySaved: true };
+    window.clearFontPanel?.();
+    window.syncImageControls?.();
+  } else if(hit){
     selectedLayerId = hit.id;
     dragState = { mode:'move', startX:x, startY:y, origX:hit.x, origY:hit.y };
     centerAlignmentGuides = { vertical: [], horizontal: [] };
     // Sync font panel to this layer
     if(window.syncFontPanelToLayer) window.syncFontPanelToLayer(hit);
     if(window.syncImageControls) window.syncImageControls();
+    const tab = { text: 'text', wraptext: 'text', image: 'artwork' }[hit.type] || 'extras';
+    window.followSelection(tab);
   } else {
     selectedLayerId = null;
     centerAlignmentGuides = { vertical: [], horizontal: [] };
@@ -1021,7 +1085,22 @@ stage.addEventListener('pointermove', (e)=>{
   const x = (e.clientX-rect.left) * scaleX / MM_PX;
   const y = (e.clientY-rect.top) * scaleY / MM_PX;
   const layer = selectedLayer();
-  if(!layer) return;
+  if(!layer){
+    if(!dragState) stage.style.cursor = hitTest(x,y) ? 'move' : hitTest(x,y,true) ? 'pointer' : 'default';
+    return;
+  }
+  if(dragState?.mode === 'locked'){
+    if(!dragState.told && Math.hypot(x-dragState.startX, y-dragState.startY) > 1){ dragState.told = true; refuseLocked(layer); }
+    return;
+  }
+  if(['move', 'trackGroup'].includes(dragState?.mode) && !document.getElementById('freePlacementToggle').checked){
+    if(!dragState.told && Math.hypot(x-dragState.startX, y-dragState.startY) > 1){
+      dragState.told = true;
+      notify('Moving items is turned off.', { label: 'Turn it on', run: () => { document.getElementById('freePlacementToggle').checked = true; window.projectHistory?.scheduleUpdate(); } });
+    }
+    return;
+  }
+  if(dragState && !dragState.toolbarHidden && Math.hypot(x-(dragState.startX ?? x), y-(dragState.startY ?? y)) > .2){ dragState.toolbarHidden = true; getLayerToolbar().style.display = 'none'; }
 
   if(dragState && !dragState.historySaved){
     if(dragState.startX !== undefined && Math.hypot(x-dragState.startX, y-dragState.startY) < 0.05) return;
@@ -1029,7 +1108,6 @@ stage.addEventListener('pointermove', (e)=>{
     dragState.historySaved = true;
   }
   if(dragState?.mode === 'trackGroup'){
-    if(!document.getElementById('freePlacementToggle').checked) return;
     let dx = x - dragState.startX, dy = y - dragState.startY;
     if(snapToGrid){ dx = Math.round(dx/gridSpacingMm)*gridSpacingMm; dy = Math.round(dy/gridSpacingMm)*gridSpacingMm; }
     dragState.members.forEach(member => { member.layer.x = member.x + dx; member.layer.y = member.y + dy; });
@@ -1063,9 +1141,9 @@ stage.addEventListener('pointermove', (e)=>{
   }
 
   if(dragState?.mode === 'rotate'){
-    const dx = x - layer.x;
-    const dy = y - layer.y;
-    let ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    // Turn by how far the pointer travelled around the anchor, so nothing jumps at the start.
+    const turned = Math.atan2(y - layer.y, x - layer.x) - Math.atan2(dragState.startY - layer.y, dragState.startX - layer.x);
+    let ang = dragState.origRotation + turned * 180 / Math.PI;
     while(ang > 180) ang -= 360;
     while(ang <= -180) ang += 360;
     // Snapping near cardinal angles
@@ -1088,7 +1166,7 @@ stage.addEventListener('pointermove', (e)=>{
     return;
   }
 
-  if(dragState?.mode === 'move' && document.getElementById('freePlacementToggle').checked){
+  if(dragState?.mode === 'move'){
     const nextX = dragState.origX + (x-dragState.startX);
     const nextY = dragState.origY + (y-dragState.startY);
     layer.x = snapToGrid ? Math.round(nextX / gridSpacingMm) * gridSpacingMm : nextX;
@@ -1123,17 +1201,22 @@ stage.addEventListener('pointermove', (e)=>{
   if(dragState?.mode === 'resize'){
     const dx = x - dragState.startX;
     const dy = y - dragState.startY;
+    const turn = (layer.rotation || 0)*Math.PI/180;
+    const localDx = dx*Math.cos(turn) + dy*Math.sin(turn);
+    const localDy = dy*Math.cos(turn) - dx*Math.sin(turn);
+    const { center } = dragState;
+    const scaleRatio = Math.hypot(x-center.x, y-center.y) /
+      Math.max(1, Math.hypot(dragState.startX-center.x, dragState.startY-center.y));
 
     if(layer.type === 'text' || layer.type === 'wraptext'){
       const h = dragState.handle;
       if (layer.type === 'wraptext' && (h === 'rm' || h === 'lm')) {
         const dxSign = h === 'rm' ? 1 : -1;
-        layer.maxW = Math.max(10, (layer.maxW || 40) + dxSign * dx);
+        layer.maxW = Math.max(10, dragState.origMaxW + 2 * dxSign * localDx);
       } else {
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        const sign = ((h==='br'||h==='rm'||h==='bm') ? 1 : (h==='tl'||h==='lm'||h==='tm') ? -1 : 1);
-        const newSize = Math.max(1, dragState.origSize + sign * dist * 0.3);
+        const newSize = Math.max(1, Math.min(30, dragState.origSize * scaleRatio));
         layer.size = Math.round(newSize * 10) / 10;
+        layer.fitW = 0; layer.fitH = 0;
       }
     } else if(layer.type === 'image'){
       const h = dragState.handle;
@@ -1171,21 +1254,24 @@ stage.addEventListener('pointermove', (e)=>{
         layer.cropBaseSize.w = dragState.origCropBaseSize.w * layer.w / dragState.origW;
         layer.cropBaseSize.h = dragState.origCropBaseSize.h * layer.h / dragState.origH;
       }
-    } else if(layer.type === 'rect' || layer.type === 'barcode'){
+    } else if(['rect', 'barcode', 'line'].includes(layer.type)){
+      // Resize along the layer's own axes, keeping the opposite edge in place.
       const h = dragState.handle;
-      if(h==='br'){ layer.w = Math.max(2, dragState.origW + dx); layer.h = Math.max(2, dragState.origH + dy); }
-      else if(h==='tr'){ layer.w = Math.max(2, dragState.origW + dx); layer.h = Math.max(2, dragState.origH - dy); }
-      else if(h==='bl'){ layer.w = Math.max(2, dragState.origW - dx); layer.h = Math.max(2, dragState.origH + dy); }
-      else if(h==='tl'){ layer.w = Math.max(2, dragState.origW - dx); layer.h = Math.max(2, dragState.origH - dy); }
-      else if(h==='rm'){ layer.w = Math.max(2, dragState.origW + dx); }
-      else if(h==='lm'){ layer.w = Math.max(2, dragState.origW - dx); }
-      else if(h==='bm'){ layer.h = Math.max(2, dragState.origH + dy); }
-      else if(h==='tm'){ layer.h = Math.max(2, dragState.origH - dy); }
+      const sideX = h.includes('r') ? 1 : h.includes('l') ? -1 : 0;
+      const sideY = layer.type === 'line' ? 0 : h.includes('b') ? 1 : h.includes('t') ? -1 : 0;
+      let shiftX = 0, shiftY = 0;
+      if(sideX){
+        layer.w = Math.max(2, dragState.origW + sideX * localDx);
+        shiftX = sideX * (layer.w - dragState.origW) / 2;
+      }
+      if(sideY){
+        layer.h = Math.max(2, dragState.origH + sideY * localDy);
+        shiftY = sideY * (layer.h - dragState.origH) / 2;
+      }
+      layer.x = dragState.origX + shiftX*Math.cos(turn) - shiftY*Math.sin(turn);
+      layer.y = dragState.origY + shiftX*Math.sin(turn) + shiftY*Math.cos(turn);
     } else if(layer.type === 'circle'){
-      const dist = Math.sqrt(dx*dx + dy*dy);
-      layer.r = Math.max(1, dragState.origR + dist * 0.5);
-    } else if(layer.type === 'line'){
-      layer.w = Math.max(1, dragState.origW + dx);
+      layer.r = Math.max(1, dragState.origR * scaleRatio);
     }
 
     // Sync font panel if it's a text layer
@@ -1211,7 +1297,7 @@ stage.addEventListener('pointermove', (e)=>{
       }
     }
     const hit = hitTest(x,y);
-    stage.style.cursor = hit ? 'move' : 'default';
+    stage.style.cursor = hit ? 'move' : hitTest(x,y,true) ? 'pointer' : 'default';
   }
 });
 
@@ -1222,15 +1308,11 @@ stage.addEventListener('dblclick', (e)=>{
   const x = (e.clientX-rect.left) * scaleX / MM_PX;
   const y = (e.clientY-rect.top) * scaleY / MM_PX;
 
-  // Double-click on text layer => open inline edit
   const hit = hitTest(x, y);
-  if(hit && hit.type === 'text'){
-    selectedLayerId = hit.id;
-    render();
-    openInlineEdit(hit, e);
-    return;
-  }
+  // The editor for these types is opened by the handler above.
+  if(hit && ['text', 'wraptext', 'barcode'].includes(hit.type)) return;
 
+  if(selectedLayer()?.locked) return;
   // Double-click on anything => reset rotation
   if(selectedLayerId){
     const layer = selectedLayer();
@@ -1296,8 +1378,27 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// Says why nothing happened, and offers the way out.
+function refuseLocked(layer){
+  if(!layer?.locked) return false;
+  window.notify?.('This item is locked.', { label: 'Unlock', run: () => { if(layer.locked) toggleLayerLock(layer); } });
+  return true;
+}
+window.refuseLocked = refuseLocked;
+function toggleLayerLock(layer = selectedLayer()){
+  if(!layer) return;
+  pushHistory();
+  layer.locked = !layer.locked;
+  if(layer.locked) closeInlineEdit();
+  render();
+  window.syncImageControls?.();
+  updateLayerToolbar();
+}
+window.toggleLayerLock = toggleLayerLock;
+
 function deleteSelectedLayer(){
   if(!selectedLayerId) return;
+  if(!selectedTrackLayers().length && refuseLocked(selectedLayer())) return;
   pushHistory();
   const pieceState = currentState();
   const removed = selectedTrackLayers().length ? selectedTrackLayers() : [selectedLayer()].filter(Boolean);
@@ -1318,103 +1419,122 @@ function deleteSelectedLayer(){
   if(window.syncImageControls) window.syncImageControls();
   render();
   updateLayerToolbar();
+  window.notify?.(removed.length > 1 ? 'Track list deleted' : 'Deleted', { label: 'Undo', run: undo });
 }
 
 // ── Floating Layer Toolbar ───────────────────────────────────────────────────
+// Sits beside the card, never on it, so every item stays within reach.
+const TOOL_ICONS = {
+  edit: 'M3 17.2V21h3.8L17.8 9.9l-3.7-3.7zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z',
+  copy: 'M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z',
+  center: 'M11 2h2v4h5v4h-5v4h7v4h-7v4h-2v-4H4v-4h7v-4H6V6h5z',
+  front: 'M12 3l9 7-9 7-9-7zm-7.4 10.7L12 19.5l7.4-5.8L21 15l-9 7-9-7z',
+  back: 'M12 21l-9-7 9-7 9 7zm7.4-10.7L12 4.5l-7.4 5.8L3 9l9-7 9 7z',
+  lock: 'M18 9H9V7a3 3 0 0 1 5.8-1h2.1A5 5 0 0 0 7 7v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zm0 11H6v-9h12z',
+  unlock: 'M18 9h-1V7A5 5 0 0 0 7 7v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM9 7a3 3 0 0 1 6 0v2H9z',
+  remove: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM8 9h8v10H8zm7.5-5l-1-1h-5l-1 1H5v2h14V4z'
+};
 let _layerToolbar = null;
 function getLayerToolbar(){
-  if(!_layerToolbar){
-    _layerToolbar = document.createElement('div');
-    _layerToolbar.id = 'layerToolbar';
-    _layerToolbar.style.cssText = [
-      'position:absolute',
-      'display:none',
-      'align-items:center',
-      'gap:4px',
-      'background:#fff',
-      'border:1px solid #e5e7eb',
-      'border-radius:8px',
-      'padding:4px 6px',
-      'box-shadow:0 4px 12px rgba(0,0,0,0.15)',
-      'z-index:50',
-      'pointer-events:auto',
-      'font-size:12px',
-      'font-family:Inter,sans-serif',
-      'white-space:nowrap'
-    ].join(';');
-
-    // Edit button (only for text)
-    const editBtn = document.createElement('button');
-    editBtn.id = 'layerToolbarEdit';
-    editBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit`;
-    editBtn.style.cssText = 'background:transparent;border:none;cursor:pointer;display:flex;align-items:center;gap:4px;color:#374151;padding:3px 7px;border-radius:5px;font-size:12px;';
-    editBtn.onmouseenter = () => editBtn.style.background = '#f3f4f6';
-    editBtn.onmouseleave = () => editBtn.style.background = 'transparent';
-    editBtn.onclick = (ev) => {
-      ev.stopPropagation();
+  if(_layerToolbar) return _layerToolbar;
+  _layerToolbar = document.createElement('div');
+  _layerToolbar.id = 'layerToolbar';
+  _layerToolbar.setAttribute('role', 'toolbar');
+  _layerToolbar.setAttribute('aria-label', 'Selected item');
+  _layerToolbar.style.display = 'none';
+  const swatch = (key, label) => {
+    const wrap = document.createElement('label'), input = document.createElement('input');
+    wrap.className = 'layer-swatch';
+    wrap.dataset.tool = key;
+    wrap.title = label;
+    input.type = 'color';
+    input.setAttribute('aria-label', label);
+    let started = false;
+    input.addEventListener('input', () => {
       const layer = selectedLayer();
-      if(layer && (layer.type === 'text' || layer.type === 'wraptext' || layer.type === 'barcode')) openInlineEdit(layer, null);
-    };
-
-    const sep = document.createElement('div');
-    sep.style.cssText = 'width:1px;height:16px;background:#e5e7eb;margin:0 2px;';
-
-    // Delete button
-    const delBtn = document.createElement('button');
-    delBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`;
-    delBtn.style.cssText = 'background:transparent;border:none;cursor:pointer;display:flex;align-items:center;gap:4px;color:#ef4444;padding:3px 7px;border-radius:5px;font-size:12px;';
-    delBtn.onmouseenter = () => delBtn.style.background = '#fef2f2';
-    delBtn.onmouseleave = () => delBtn.style.background = 'transparent';
-    delBtn.onclick = (ev) => { ev.stopPropagation(); deleteSelectedLayer(); };
-
-    _layerToolbar.appendChild(editBtn);
-    _layerToolbar.appendChild(sep);
-    _layerToolbar.appendChild(delBtn);
-    canvasWrap.style.position = 'relative';
-    canvasWrap.appendChild(_layerToolbar);
-  }
+      if(!layer) return;
+      if(!started){ pushHistory(); started = true; }
+      if(key === 'color'){ layer.color = input.value; window.syncFontPanelToLayer?.(layer); }
+      else window.setShapeLook(layer, key === 'fill' ? { fillOn: true, fill: input.value } : { strokeOn: true, stroke: input.value });
+      render();
+      updateLayerToolbar();
+    });
+    input.addEventListener('change', () => { started = false; });
+    wrap.append(input, Object.assign(document.createElement('span'), { textContent: label }));
+    _layerToolbar.append(wrap);
+  };
+  swatch('color', 'Color'); swatch('fill', 'Fill'); swatch('stroke', 'Outline');
+  const tool = (key, label, run, text) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = text ? 'layer-tool wide' : 'layer-tool';
+    button.dataset.tool = key;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = `<svg class="icon" viewBox="0 0 24 24"><path fill-rule="evenodd" d="${TOOL_ICONS[key]}"/></svg>`;
+    if(text) button.append(text);
+    button.addEventListener('click', run);
+    _layerToolbar.append(button);
+  };
+  tool('edit', 'Edit', () => { const layer = selectedLayer(); if(layer) openInlineEdit(layer, null); }, 'Edit');
+  tool('copy', 'Duplicate', () => duplicateSelectedLayer());
+  tool('center', 'Center', () => centerSelectedLayer());
+  tool('front', 'Bring forward', () => stepSelectedLayer(1));
+  tool('back', 'Send back', () => stepSelectedLayer(-1));
+  tool('lock', 'Lock in place', () => toggleLayerLock());
+  tool('unlock', 'Unlock', () => toggleLayerLock(), 'Unlock');
+  tool('remove', 'Delete', () => deleteSelectedLayer());
+  document.body.append(_layerToolbar);
+  stage.addEventListener('scroll', () => updateLayerToolbar(), { passive: true });
+  addEventListener('resize', () => updateLayerToolbar());
+  new ResizeObserver(() => updateLayerToolbar()).observe(stage);
   return _layerToolbar;
 }
 
+// Item and work area on screen, in window pixels. Rotation is taken into account.
+function layerScreenBox(layer){
+  const card = canvas.getBoundingClientRect(), piece = currentPiece(), b = layerBounds(layer), center = layerVisualCenter(layer);
+  const angle = (layer.rotation || 0) * Math.PI / 180, scale = card.width / piece.w;
+  const halfW = (Math.abs(b.w * Math.cos(angle)) + Math.abs(b.h * Math.sin(angle))) / 2 * scale, halfH = (Math.abs(b.w * Math.sin(angle)) + Math.abs(b.h * Math.cos(angle))) / 2 * scale;
+  const x = card.left + center.x * scale, y = card.top + center.y * scale, area = stage.getBoundingClientRect();
+  return { card, area, x, top: y - halfH, bottom: y + halfH };
+}
+const between = (low, value, high) => Math.max(low, Math.min(value, high));
+
 function updateLayerToolbar(){
-  const tb = getLayerToolbar();
-  if(!selectedLayerId || selectedTrackLayers().length){
-    tb.style.display = 'none';
+  const bar = getLayerToolbar(), layer = selectedLayer();
+  if(!layer || layer.hidden || selectedTrackLayers().length || imageCropLayerId || dragState?.toolbarHidden){
+    bar.style.display = 'none';
     return;
   }
-  const layer = selectedLayer();
-  if(!layer){ tb.style.display = 'none'; return; }
-
-  // Position toolbar above the selection bounding box
-  const rect = canvas.getBoundingClientRect();
-  const wrapRect = canvasWrap.getBoundingClientRect();
-  const b = layerBounds(layer);
-  const scaleX = rect.width / (canvas.width / (window.devicePixelRatio || 1));
-  const scaleY = rect.height / (canvas.height / (window.devicePixelRatio || 1));
-
-  const topPx = (layer.y - b.h/2) * MM_PX * scaleY;
-  const centerPx = layer.x * MM_PX * scaleX;
-  const offsetTop = rect.top - wrapRect.top;
-  const offsetLeft = rect.left - wrapRect.left;
-
-  // Show edit button for text, wraptext, and barcode layers
-  const editBtn = document.getElementById('layerToolbarEdit');
-  const isEditable = layer.type === 'text' || layer.type === 'wraptext' || layer.type === 'barcode';
-  if(editBtn) editBtn.style.display = isEditable ? 'flex' : 'none';
-  const sep = tb.querySelector('div');
-  if(sep) sep.style.display = isEditable ? 'block' : 'none';
-
-  tb.style.display = 'flex';
-  // Position after display so we can read width
-  const tbW = tb.offsetWidth;
-  const tbH = tb.offsetHeight;
-  let left = offsetLeft + centerPx - tbW / 2;
-  let top = offsetTop + topPx - tbH - 10;
-  // Clamp within wrap
-  left = Math.max(0, Math.min(left, wrapRect.width - tbW));
-  top = Math.max(0, top);
-  tb.style.left = left + 'px';
-  tb.style.top = top + 'px';
+  const isText = ['text', 'wraptext'].includes(layer.type), isShape = ['rect', 'circle', 'line'].includes(layer.type);
+  const shown = layer.locked ? { unlock: true } : {
+    color: isText, fill: isShape && layer.type !== 'line', stroke: isShape, edit: isText || layer.type === 'barcode',
+    copy: true, center: true, front: true, back: true, lock: true, remove: true
+  };
+  bar.querySelectorAll('[data-tool]').forEach(tool => { tool.hidden = !shown[tool.dataset.tool]; });
+  const paint = (key, color, on = true) => {
+    const wrap = bar.querySelector(`[data-tool="${key}"]`), input = wrap.querySelector('input');
+    if(/^#[0-9a-f]{6}$/i.test(color || '')) input.value = color;
+    wrap.classList.toggle('off', !on);
+  };
+  if(isText) paint('color', layer.color);
+  if(isShape){
+    const look = window.shapeLook(layer);
+    paint('fill', look.fill, look.fillOn); paint('stroke', look.stroke, look.strokeOn);
+    bar.querySelector('[data-tool="stroke"] span').textContent = layer.type === 'line' ? 'Color' : 'Outline';
+  }
+  bar.style.display = 'flex';
+  const { card, area, x, top, bottom } = layerScreenBox(layer), w = bar.offsetWidth, h = bar.offsetHeight, gap = 8;
+  const floor = Math.max(area.bottom, document.querySelector('.dock').getBoundingClientRect().top), ceiling = area.top;
+  let y;
+  if(card.top - gap - h >= ceiling) y = card.top - gap - h;
+  else if(card.bottom + gap + h <= floor + 4) y = card.bottom + gap;
+  else if(top - h - 34 >= ceiling) y = top - h - 34;
+  else if(bottom + 34 + h <= floor) y = bottom + 34;
+  else y = floor - h - 4;
+  bar.style.left = `${between(8, x - w / 2, Math.max(8, Math.min(innerWidth, area.right) - w - 8))}px`;
+  bar.style.top = `${y}px`;
 }
 
 // ── Inline Edit Popovers ──────────────────────────────────────────────────────
@@ -1422,193 +1542,48 @@ let _inlineEditEl = null;
 let _inlineEditLayerId = null;
 
 function openInlineEdit(layer, pointerEvent){
+  if(refuseLocked(layer)) return;
   selectedTrackGroup = null;
   closeInlineEdit();
+  if(layer.type === 'barcode'){ window.editBarcode(layer); return; }
   _inlineEditLayerId = layer.id;
 
-  if(layer.type === 'barcode'){
-    openBarcodeEdit(layer); return;
-  }
-
-  const wrap = document.createElement('div');
-  wrap.id = 'inlineTextEdit';
-  wrap.style.cssText = [
-    'position:absolute','background:#1e293b','border:1.5px solid #3b82f6',
-    'border-radius:10px','padding:10px 12px','box-shadow:0 8px 24px rgba(0,0,0,0.25)',
-    'z-index:100','min-width:220px','display:flex','flex-direction:column','gap:8px',
-    'font-family:Inter,sans-serif'
-  ].join(';');
-
-  const hdr = document.createElement('div');
-  hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;color:#e2e8f0;font-size:12px;font-weight:600;letter-spacing:0.4px;';
-  hdr.innerHTML = `<span>✏ Edit Text</span>`;
-  const closeBtnT = document.createElement('button');
-  closeBtnT.innerHTML = '✕';
-  closeBtnT.style.cssText = 'background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:0;line-height:1;';
-  closeBtnT.onclick = () => closeInlineEdit();
-  hdr.appendChild(closeBtnT);
-  wrap.appendChild(hdr);
-
-  const ta = document.createElement('textarea');
-  ta.value = layer.text || '';
-  ta.rows = Math.max(2, (layer.text || '').split('\n').length);
-  ta.style.cssText = 'width:100%;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:7px 10px;font-size:14px;font-family:Inter,sans-serif;resize:vertical;outline:none;min-height:48px;line-height:1.5;box-sizing:border-box;';
-  ta.oninput = () => {
-    const l = currentState().layers.find(x => x.id === _inlineEditLayerId);
-    if(l){
-      l.text = ta.value;
-      if(/[\u0D00-\u0D7F]/.test(ta.value)){
-        l.font = 'malayalam';
-        if(window.syncFontPanelToLayer) window.syncFontPanelToLayer(l);
-      }
-      l.isCustom = true;
-      render();
-      if(window.syncLabelControlsFromCanvas) window.syncLabelControlsFromCanvas();
-    }
-  };
-  ta.addEventListener('pointerdown', e => e.stopPropagation());
-  wrap.appendChild(ta);
-
-  const row = document.createElement('div');
-  row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end;';
-  const delBtnT = document.createElement('button');
-  delBtnT.textContent = 'Delete Layer';
-  delBtnT.style.cssText = 'background:#dc2626;color:#fff;border:none;border-radius:5px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:Inter,sans-serif;';
-  delBtnT.onclick = () => { closeInlineEdit(); deleteSelectedLayer(); };
-  const doneBtnT = document.createElement('button');
-  doneBtnT.textContent = 'Done';
-  doneBtnT.style.cssText = 'background:#3b82f6;color:#fff;border:none;border-radius:5px;padding:5px 14px;font-size:12px;cursor:pointer;font-family:Inter,sans-serif;font-weight:600;';
-  doneBtnT.onclick = () => closeInlineEdit();
-  row.appendChild(delBtnT); row.appendChild(doneBtnT);
-  wrap.appendChild(row);
-
-  canvasWrap.style.position = 'relative';
-  canvasWrap.appendChild(wrap);
-  _inlineEditEl = wrap;
-  _positionPopover(wrap, layer);
-  ta.focus(); ta.select();
-}
-
-function openBarcodeEdit(layer){
-  const wrap = document.createElement('div');
-  wrap.id = 'inlineTextEdit';
-  wrap.style.cssText = [
-    'position:absolute','background:#1e293b','border:1.5px solid #f59e0b',
-    'border-radius:10px','padding:12px 14px','box-shadow:0 8px 24px rgba(0,0,0,0.3)',
-    'z-index:100','min-width:260px','display:flex','flex-direction:column','gap:10px',
-    'font-family:Inter,sans-serif'
-  ].join(';');
-
-  const labelStyle = 'color:#94a3b8;font-size:11px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;display:block;margin-bottom:2px;';
-  const inputStyle = 'width:100%;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:6px 10px;font-size:13px;font-family:JetBrains Mono,monospace;outline:none;box-sizing:border-box;';
-
-  const hdr = document.createElement('div');
-  hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;';
-  hdr.innerHTML = `<span style="color:#f59e0b;font-size:13px;font-weight:700;">&#9638; Barcode Editor</span>`;
-  const closeBtnB = document.createElement('button');
-  closeBtnB.innerHTML = '&#x2715;';
-  closeBtnB.style.cssText = 'background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:0;';
-  closeBtnB.onclick = () => closeInlineEdit();
-  hdr.appendChild(closeBtnB);
-  wrap.appendChild(hdr);
-
-  // Type toggle
-  const typeRow = document.createElement('div');
-  typeRow.style.cssText = 'display:flex;gap:6px;';
-  ['ean13','custom'].forEach(t => {
-    const btn = document.createElement('button');
-    btn.textContent = t === 'ean13' ? 'EAN-13' : 'Custom';
-    const isActive = (layer.barcodeType||'ean13') === t;
-    btn.style.cssText = `flex:1;padding:5px;border-radius:5px;border:1px solid ${isActive?'#f59e0b':'#334155'};background:${isActive?'rgba(245,158,11,0.15)':'transparent'};color:${isActive?'#f59e0b':'#94a3b8'};font-size:12px;cursor:pointer;`;
-    btn.addEventListener('pointerdown', e => e.stopPropagation());
-    btn.onclick = () => {
-      const l = currentState().layers.find(x => x.id === _inlineEditLayerId);
-      if(l){ l.barcodeType = t; render(); }
-      const fresh = currentState().layers.find(x => x.id === _inlineEditLayerId);
-      if(fresh){ closeInlineEdit(); openInlineEdit(fresh, null); }
-    };
-    typeRow.appendChild(btn);
+  const box = document.createElement('div');
+  box.id = 'inlineTextEdit';
+  const area = document.createElement('textarea');
+  area.value = layer.text || '';
+  area.rows = Math.min(8, Math.max(2, (layer.text || '').split('\n').length));
+  area.setAttribute('aria-label', 'Text');
+  let started = false;
+  area.addEventListener('input', () => {
+    const target = currentState().layers.find(item => item.id === _inlineEditLayerId);
+    if(!target) return;
+    if(!started){ pushHistory(); started = true; }
+    target.text = area.value;
+    if(/[\u0D00-\u0D7F]/.test(area.value)){ target.font = 'malayalam'; window.syncFontPanelToLayer?.(target); }
+    target.isCustom = true;
+    render();
+    window.syncLabelControlsFromCanvas?.();
   });
-  wrap.appendChild(typeRow);
-
-  const valLabel = document.createElement('span');
-  valLabel.style.cssText = labelStyle;
-  valLabel.textContent = layer.barcodeType === 'custom' ? 'Barcode Value (text)' : 'Barcode Number (13 digits)';
-  wrap.appendChild(valLabel);
-
-  const valInput = document.createElement('input');
-  valInput.type = 'text';
-  valInput.value = layer.barcodeValue || '0000000000000';
-  valInput.maxLength = layer.barcodeType === 'custom' ? 20 : 13;
-  valInput.style.cssText = inputStyle;
-  valInput.oninput = () => {
-    const l = currentState().layers.find(x => x.id === _inlineEditLayerId);
-    if(l){ l.barcodeValue = valInput.value; render(); }
-  };
-  valInput.addEventListener('pointerdown', e => e.stopPropagation());
-  wrap.appendChild(valInput);
-
-  // Color pickers
-  const colorRow = document.createElement('div');
-  colorRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
-  [[' Bars','color',layer.color||'#000000'],['BG','bgColor',layer.bgColor||'#ffffff']].forEach(([lbl,prop,val]) => {
-    const lblEl = document.createElement('span');
-    lblEl.style.cssText = 'color:#94a3b8;font-size:11px;';
-    lblEl.textContent = lbl;
-    const sw = document.createElement('input');
-    sw.type = 'color'; sw.value = val;
-    sw.style.cssText = 'width:28px;height:22px;border:none;background:none;cursor:pointer;padding:0;border-radius:3px;';
-    sw.oninput = () => {
-      const l = currentState().layers.find(x => x.id === _inlineEditLayerId);
-      if(l){ l[prop] = sw.value; render(); }
-    };
-    sw.addEventListener('pointerdown', e => e.stopPropagation());
-    colorRow.appendChild(lblEl); colorRow.appendChild(sw);
-  });
-  wrap.appendChild(colorRow);
-
-  const row = document.createElement('div');
-  row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end;margin-top:2px;';
-  const delBtnB = document.createElement('button');
-  delBtnB.textContent = 'Delete';
-  delBtnB.style.cssText = 'background:#dc2626;color:#fff;border:none;border-radius:5px;padding:5px 10px;font-size:12px;cursor:pointer;';
-  delBtnB.onclick = () => { closeInlineEdit(); deleteSelectedLayer(); };
-  const doneBtnB = document.createElement('button');
-  doneBtnB.textContent = 'Done';
-  doneBtnB.style.cssText = 'background:#f59e0b;color:#000;border:none;border-radius:5px;padding:5px 14px;font-size:12px;cursor:pointer;font-weight:700;';
-  doneBtnB.onclick = () => closeInlineEdit();
-  row.appendChild(delBtnB); row.appendChild(doneBtnB);
-  wrap.appendChild(row);
-
-  canvasWrap.style.position = 'relative';
-  canvasWrap.appendChild(wrap);
-  _inlineEditEl = wrap;
-  _positionPopover(wrap, layer);
-  valInput.focus(); valInput.select();
-}
-
-function _positionPopover(wrap, layer){
-  const rect = canvas.getBoundingClientRect();
-  const wrapRect = canvasWrap.getBoundingClientRect();
-  const b = layerBounds(layer);
-  const scaleX = rect.width / (canvas.width / (window.devicePixelRatio || 1));
-  const scaleY = rect.height / (canvas.height / (window.devicePixelRatio || 1));
-  const offsetTop = rect.top - wrapRect.top;
-  const offsetLeft = rect.left - wrapRect.left;
-  const centerPx = layer.x * MM_PX * scaleX;
-  const topPx = (layer.y - b.h/2) * MM_PX * scaleY;
-  let left = offsetLeft + centerPx - wrap.offsetWidth/2;
-  let top = offsetTop + topPx - wrap.offsetHeight - 10;
-  left = Math.max(0, Math.min(left, wrapRect.width - wrap.offsetWidth));
-  top = Math.max(0, top);
-  wrap.style.left = left + 'px';
-  wrap.style.top = top + 'px';
+  const done = Object.assign(document.createElement('button'), { type: 'button', className: 'action-btn primary', textContent: 'Done' });
+  done.addEventListener('click', closeInlineEdit);
+  box.append(area, done);
+  document.body.append(box);
+  _inlineEditEl = box;
+  const place = layerScreenBox(layer), h = box.offsetHeight, w = box.offsetWidth;
+  const y = place.top - h - 12 >= place.area.top ? place.top - h - 12 : place.bottom + 12 + h <= innerHeight - 8 ? place.bottom + 12 : place.area.top + 8;
+  box.style.left = `${between(8, place.x - w / 2, innerWidth - w - 8)}px`;
+  box.style.top = `${y}px`;
+  area.focus(); area.select();
 }
 
 function closeInlineEdit(){
   if(_inlineEditEl){ _inlineEditEl.remove(); _inlineEditEl = null; }
   _inlineEditLayerId = null;
 }
+
+// Web fonts arrive after the first paint; redraw so the canvas does not keep fallback glyphs.
+document.fonts.addEventListener('loadingdone', render);
 
 window.render = render;
 window.deleteSelectedLayer = deleteSelectedLayer;

@@ -41,10 +41,14 @@ Create custom artwork for mixtapes, demos, independent releases, and personal co
 
 * **Get a feel for the final piece:** inspect your design in an interactive 3D cassette and case preview.
 * **Keep your layout in control:** drag artwork layers forward or backward, and use alignment guides as you position them.
-* **Tune your labels:** set bevel size and choose top and/or bottom corners. Artwork automatically clips to the label outline and circular cutouts in the editor, print output, and 3D preview.
+* **Tune your labels:** set bevel size and choose top and/or bottom corners. Generated text is fitted so it never overlaps, and the Label panel offers a one-click fix for items you moved. Artwork automatically clips to the label outline and circular cutouts in the editor, print output, and 3D preview.
 * **Match both sides:** select an image and use **Copy placement to Side B** (or Side A). Choose an existing image to keep its artwork, or add a matching copy. Position, size, rotation, flips, and crop transfer together.
 * **Start quickly:** use the built-in interactive tutorial, then keep creating at your own pace.
-* **Save and open project files:** save a self-contained `.jcard` file with your design and original images. Repeated images are stored once as binary assets, without reducing image quality. **Save project** updates the chosen file during the current session; **Save as…** chooses another location. **Open project** restores `.jcard` files or older JSON snapshots. Browsers without direct file access download the file instead, using their download-location settings. Browser saves from earlier versions remain readable and migrate to IndexedDB.
+* **Cassette styles and layouts:** choose from 20 styles, nine cover layouts, and separate spine, track list and label layouts. Edit the five style colors or take them from your cover photo.
+* **Your own fonts:** add TTF, OTF, WOFF or WOFF2 files, or any Google Fonts name. Font files you use are stored inside the `.jcard` project.
+* **Autosave and My designs:** the open design is saved in this browser as you work, and you can keep several designs on a shelf in the menu.
+* **Song list tools:** paste a whole list, drag songs to reorder them, balance both sides, and get a warning when a side is longer than the tape. You can balance the sides, switch to a longer tape, or keep it anyway.
+* **Save and open project files:** save a self-contained `.jcard` file with your design and original images. Repeated images are stored once as binary assets, without reducing image quality. **Save** updates the chosen file during the current session; **Save as…** chooses another location. **Open** restores `.jcard` files or older JSON snapshots. Browsers without direct file access download the file instead, using their download-location settings. Browser saves from earlier versions remain readable and migrate to IndexedDB.
 
 ## Start designing
 
@@ -62,9 +66,9 @@ The app is a static site; it has no build step or application backend.
 
 1. Enter an album and artist name, then edit the Side A and Side B tracklists.
 2. Add text, artwork, shapes, logos, or production details. Drag items on the canvas to position them.
-3. Select **Save project** and choose a file name and folder. Use **Open project** to return to it later, or **Save as…** for a separate copy.
-4. Select **Export** to open the print preview.
-5. Turn on **Manual placement** to move the J-card and labels, or choose **Auto-pack page** to restore the suggested layout.
+3. Select **Save** and choose a file name and folder. Use **Open** to return to it later, or **Save as…** for a separate copy.
+4. Select **Print / PDF** to open the print preview.
+5. Turn on **Manual placement** to move the J-card and labels, or choose **Auto-pack page** to restore the suggested layout. **Add a copy** repeats the selected piece in the blank space, and **Add a full set** fits a second cassette on the same sheet.
 6. Toggle **Show cut marks** to include or hide cut outlines in the preview and PDF, then select **Save to PDF**.
 
 ## Print it right
@@ -105,7 +109,7 @@ Image zoom, rotation, opacity, flips, Fit/Fill, and Reset apply only to the sele
 
 ### Undo, redo, and recovering deleted items
 
-Use **Undo** / **Redo** in the canvas toolbar, **Ctrl+Z** to undo, and **Ctrl+Y** or **Ctrl+Shift+Z** to redo. On macOS use **⌘Z** / **⌘Shift+Z**. Text fields keep their native text-editing shortcuts. Design history covers the last 40 edits across pieces and resets when opening a different project.
+Use **Undo** / **Redo** at the bottom left, **Ctrl+Z** to undo, and **Ctrl+Y** or **Ctrl+Shift+Z** to redo. On macOS use **⌘Z** / **⌘Shift+Z**. Text fields keep their native text-editing shortcuts. Design history covers the last 40 edits across pieces and resets when opening a different project.
 
 Open **Deleted items** to restore an individual layer or song, or restore all deleted items with their formatting and position. The recovery list is saved inside the project. For older projects, **Restore missing labels & tracks on this piece** rebuilds missing generated text without resetting the rest of the design. Restoring items can also be undone.
 

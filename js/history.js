@@ -120,7 +120,7 @@ window.projectHistory = (() => {
   document.addEventListener('click', event => {
     const button = event.target.closest('button');
     if(button && (button.closest('.editor-section') || button.closest('#colorPopup')) &&
-      !/^(btnSelectTracks|btnLoadPCFonts|btnAddPCFont)/.test(button.id)) record();
+      !/^(btnSelectTracks|btnLoadPCFonts|btnAddPCFont|btnPasteTracks)/.test(button.id)) record();
     scheduleUpdate();
   }, true);
 

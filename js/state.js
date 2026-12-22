@@ -64,7 +64,8 @@ function clipLabelArtwork(context, piece, scale, settings){
 
 const FONTS = [
   {id:'mono', css:"'JetBrains Mono', monospace", label:'Mono'},
-  {id:'display', css:"'Archivo Expanded', sans-serif", label:'Display'},
+  {id:'display', css:"'Archivo', sans-serif", label:'Display'},
+  {id:'ubuntu', css:"'Ubuntu', sans-serif", label:'Ubuntu'},
   {id:'sans', css:"'Inter', sans-serif", label:'Sans'},
   {id:'malayalam', css:"'Noto Sans Malayalam', 'Nirmala UI', sans-serif", label:'Malayalam'}
 ];
@@ -90,6 +91,13 @@ function selectedTrackLayers(){
 function fontDefinition(id){
   if(typeof id === 'string' && id.startsWith('local:')){
     return { id, label: id.slice(6), css: `${JSON.stringify(id.slice(6))}, sans-serif` };
+  }
+  if(typeof id === 'string' && id.startsWith('google:')){
+    return { id, label: id.slice(7), css: `${JSON.stringify(id.slice(7))}, sans-serif` };
+  }
+  if(typeof id === 'string' && id.startsWith('file:')){
+    const [, hash, ...name] = id.split(':');
+    return { id, label: name.join(':'), family: `JCard-${hash}`, css: `"JCard-${hash}", sans-serif` };
   }
   return FONTS.find(font => font.id === id) || FONTS[0];
 }

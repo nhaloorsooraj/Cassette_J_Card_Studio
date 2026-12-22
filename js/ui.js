@@ -6,7 +6,8 @@ const UI_THEME_STORAGE_KEY = 'jcard_ui_theme';
 
 // ── Default font settings (used when nothing is selected) ────────────────────
 let defaultFontSettings = {
-  font: 'sans',
+  font: 'ubuntu',
+  revision: 2, // projects saved before Ubuntu became the standard font have none
   size: 5,
   fontWeight: 700,
   letterSpacing: 0,
@@ -76,11 +77,11 @@ function seedDefaults(){
 
   state['label-a'].layers.push({
     id:uid(), type:'text', text:'Artist Name', font:'sans', size:3, color:'#1C1A16',
-    bold:true, align:'center', textCase:'none', x:44.5, y:7, role:'labelArtist'
+    bold:true, align:'center', textCase:'none', x:44.5, y:6, fitW:70, role:'labelArtist'
   });
   state['label-a'].layers.push({
     id:uid(), type:'wraptext', text:'1. TRACK 1 • 2. TRACK 2', font:'sans', size:2.4, color:'#B4436C',
-    bold:true, align:'center', maxW:80, textCase:'none', x:44.5, y:12, role:'labelTracksA'
+    bold:true, align:'center', maxW:80, textCase:'none', x:44.5, y:13.5, fitH:10, role:'labelTracksA'
   });
   state['label-a'].layers.push({
     id:uid(), type:'text', text:'SIDE A', font:'sans', size:3.8, color:'#1C1A16',
@@ -101,11 +102,11 @@ function seedDefaults(){
 
   state['label-b'].layers.push({
     id:uid(), type:'text', text:'Artist Name', font:'sans', size:3, color:'#1C1A16',
-    bold:true, align:'center', textCase:'none', x:44.5, y:7, role:'labelArtist'
+    bold:true, align:'center', textCase:'none', x:44.5, y:6, fitW:70, role:'labelArtist'
   });
   state['label-b'].layers.push({
     id:uid(), type:'wraptext', text:'1. TRACK 5 • 2. TRACK 6', font:'sans', size:2.4, color:'#B4436C',
-    bold:true, align:'center', maxW:80, textCase:'none', x:44.5, y:12, role:'labelTracksB'
+    bold:true, align:'center', maxW:80, textCase:'none', x:44.5, y:13.5, fitH:10, role:'labelTracksB'
   });
   state['label-b'].layers.push({
     id:uid(), type:'text', text:'SIDE B', font:'sans', size:3.8, color:'#1C1A16',
@@ -149,36 +150,103 @@ document.getElementById('artistNameInput').addEventListener('input', () => {
 
 
 // ── Tab switching ─────────────────────────────────────────────────────────────
-function initTabs(){
-  const mainTabBtns = document.querySelectorAll('.main-tab');
-  const panels = document.querySelectorAll('.tab-panel');
+const isLabelPiece = () => currentPiece().shape === 'label';
 
-  mainTabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.tab;
-      mainTabBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      panels.forEach(p => {
-        p.classList.toggle('active', p.dataset.panel === target);
-      });
-    });
+const appLayout = document.querySelector('.app-layout');
+function closePanel(){
+  if(!appLayout.classList.contains('panel-open')) return;
+  appLayout.classList.remove('panel-open');
+  appLayout.classList.add('panel-closing');
+  setTimeout(() => appLayout.classList.remove('panel-closing'), 260);
+  document.querySelectorAll('.main-tab').forEach(btn => { btn.classList.remove('active'); btn.setAttribute('aria-selected', 'false'); });
+  slideTabMarker();
+}
+// The marker glides from word to word.
+function slideTabMarker(){
+  const marker = document.getElementById('tabMarker'), active = document.querySelector('.main-tab.active');
+  marker.classList.toggle('on', !!active);
+  if(!active) return;
+  marker.style.width = `${active.offsetWidth}px`;
+  marker.style.transform = `translateX(${active.offsetLeft}px)`;
+  active.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+new ResizeObserver(slideTabMarker).observe(document.querySelector('.main-tabs'));
+// Selecting something on the card changes the open panel, but never opens one uninvited.
+window.followSelection = target => {
+  if(!appLayout.classList.contains('panel-open')) return;
+  showEditorTab(target);
+  const type = selectedLayer()?.type, section = type === 'barcode' ? 'section-barcode' : ['rect', 'circle', 'line'].includes(type) ? 'section-shapes' : '';
+  if(section) document.getElementById(section).scrollIntoView({ block: 'nearest' });
+};
+
+function showEditorTab(target){
+  // Label settings only act on a cassette label.
+  if(target === 'label' && !isLabelPiece()) switchPiece('label-a');
+  document.querySelectorAll('.main-tab').forEach(btn => {
+    const active = btn.dataset.tab === target;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+    if(active) document.getElementById('panelTitle').textContent = btn.textContent.trim();
   });
+  document.querySelectorAll('.tab-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.dataset.panel === target);
+  });
+  appLayout.classList.remove('panel-closing');
+  appLayout.classList.add('panel-open');
+  slideTabMarker();
+  document.getElementById('scrollEditor').scrollTop = 0;
+  if(target === 'text' || target === 'style') window.loadFontSuggestions();
+  if(target === 'style') window.refreshDesignPanel();
+}
+window.showEditorTab = showEditorTab;
+
+function syncLabelTab(){
+  const tab = document.getElementById('tabLabel');
+  tab.hidden = !isLabelPiece();
+  if(tab.hidden && tab.classList.contains('active')) showEditorTab('tracks');
+}
+
+function initTabs(){
+  document.querySelectorAll('.main-tab').forEach(btn => {
+    btn.addEventListener('click', () => btn.classList.contains('active') ? closePanel() : showEditorTab(btn.dataset.tab));
+  });
+  document.getElementById('btnClosePanel').addEventListener('click', closePanel);
+  syncLabelTab();
+}
+
+// Dissolves from the old side to the new one. Nothing travels or turns, which some people find dizzying.
+function fadeCard(){
+  document.querySelectorAll('.card-ghost').forEach(ghost => ghost.remove());
+  const box = canvas.getBoundingClientRect(), wrap = document.getElementById('canvasWrap');
+  if(!box.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ghost = document.createElement('canvas'), remove = () => ghost.remove();
+  ghost.className = 'card-ghost';
+  ghost.width = canvas.width; ghost.height = canvas.height;
+  ghost.getContext('2d').drawImage(canvas, 0, 0);
+  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  document.body.append(ghost);
+  ghost.animate({ opacity: [1, 0] }, { duration: 220, easing: 'ease-out', fill: 'forwards' }).finished.then(remove, remove);
+  wrap.getAnimations().forEach(animation => animation.cancel());
+  wrap.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
 }
 
 function switchPiece(pieceId){
+  // Popovers and crop drafts belong to the piece being left.
+  closeInlineEdit();
+  if(imageCropLayerId) cancelImageCrop();
   selectedTrackGroup = null;
+  if(currentPieceId !== pieceId) fadeCard();
   currentPieceId = pieceId;
   selectedLayerId = null;
   if(window.syncImageControls) window.syncImageControls();
-  const isSideB = pieceId === 'label-b' || pieceId === 'jcard-back';
-  document.getElementById('btnSideA')?.classList.toggle('active', !isSideB);
-  document.getElementById('btnSideB')?.classList.toggle('active', isSideB);
   buildTabs();
   resizeCanvasForPiece();
   updateLayoutControls();
   updateBgSwatchIndicator(currentState().bgColor || '#F4F0E6');
   if (activeColorMode === 'bg') updateColorUI(currentState().bgColor || '#F4F0E6');
   render();
+  updateLayerToolbar();
+  syncLabelTab();
   syncLabelShapeControls();
   if(window.syncLabelControlsFromCanvas) window.syncLabelControlsFromCanvas();
 }
@@ -186,19 +254,40 @@ window.switchPiece = switchPiece;
 
 // ── Piece tabs ────────────────────────────────────────────────────────────────
 function buildTabs(){
+  document.body.dataset.piece = isLabelPiece() ? 'label' : currentPieceId;
   const wrap = document.getElementById('pieceTabs');
-  wrap.innerHTML = '';
-  PIECES.forEach((p) => {
-    const btn = document.createElement('button');
+  // The buttons stay in place, so the active one can glide.
+  if(!wrap.children.length) PIECES.forEach(p => {
+    const btn = document.createElement('button'), preview = document.createElement('canvas');
+    btn.type = 'button';
     btn.className = 'sub-tab';
     btn.id = `pieceTab-${p.id}`;
-    if(p.id === currentPieceId) btn.classList.add('active-piece');
-    btn.textContent = p.tabLabel;
+    btn.title = btn.ariaLabel = p.tabLabel;
+    preview.dataset.preview = p.id;
+    btn.append(preview, Object.assign(document.createElement('span'), { textContent: p.tabLabel.replace('J-Card ', '').replace('Label', 'Side') }));
     btn.onclick = () => switchPiece(p.id);
     wrap.appendChild(btn);
   });
-
+  PIECES.forEach(p => {
+    const btn = document.getElementById(`pieceTab-${p.id}`), active = p.id === currentPieceId;
+    btn.classList.toggle('active-piece', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  drawPiecePreviews();
 }
+
+// Small live pictures of every piece, redrawn shortly after a change.
+let previewTimer = null;
+function drawPiecePreviews(){
+  previewTimer = null;
+  window.refreshLabelCheck?.();
+  document.querySelectorAll('[data-preview]').forEach(preview => {
+    const source = renderPieceToCanvas(preview.dataset.preview, 45);
+    preview.width = source.width; preview.height = source.height;
+    preview.getContext('2d').drawImage(source, 0, 0);
+  });
+}
+window.queuePiecePreviews = () => { previewTimer ||= setTimeout(drawPiecePreviews, 200); };
 
 function addNewTextLayer(){
   pushHistory();
@@ -214,7 +303,7 @@ function addNewTextLayer(){
     shadow: defaultFontSettings.shadow, outline: defaultFontSettings.outline,
     bold: defaultFontSettings.fontWeight >= 700,
     align: defaultFontSettings.align || 'center', textCase: defaultFontSettings.allCaps ? 'upper' : 'none', rotation: 0, opacity: 1,
-    x: snapToGrid ? Math.round((p.w/2) / gridSpacingMm) * gridSpacingMm : p.w/2,
+    x: snapToGrid ? Math.round(newItemX(p) / gridSpacingMm) * gridSpacingMm : newItemX(p),
     y: snapToGrid ? Math.round((p.h/2) / gridSpacingMm) * gridSpacingMm : p.h/2
   };
   currentState().layers.push(layer);
@@ -233,16 +322,18 @@ function addBarcodeLayer(value, type) {
     type: 'barcode',
     barcodeValue: value || '0000000000000',
     barcodeType: type || 'ean13',
-    color: '#000000',
-    bgColor: '#ffffff',
+    color: barcodeDefaults.color,
+    bgColor: barcodeDefaults.bgColor,
     w: 22, h: 14,
-    x: p.w/2, y: p.h/2,
+    x: newItemX(p), y: p.h/2,
     rotation: 0, opacity: 1
   };
   currentState().layers.push(layer);
   selectedLayerId = layer.id;
+  clearFontPanel();
+  syncImageControls();
   render();
-  if(window.updateLayerToolbar) window.updateLayerToolbar();
+  updateLayerToolbar();
 }
 window.addBarcodeLayer = addBarcodeLayer;
 
@@ -250,13 +341,11 @@ function addPrimitiveShape(type){
   if(!['line', 'rect', 'circle'].includes(type)) return;
   pushHistory();
   const p = currentPiece();
-  const centerX = snapToGrid ? Math.round((p.w / 2) / gridSpacingMm) * gridSpacingMm : p.w / 2;
+  const centerX = snapToGrid ? Math.round(newItemX(p) / gridSpacingMm) * gridSpacingMm : newItemX(p);
   const centerY = snapToGrid ? Math.round((p.h / 2) / gridSpacingMm) * gridSpacingMm : p.h / 2;
   const layer = {
     id: uid(),
     type,
-    fill: '#B4436C',
-    strokeOnly: type !== 'rect',
     x: centerX,
     y: centerY,
     rotation: 0,
@@ -264,45 +353,118 @@ function addPrimitiveShape(type){
     ...(type === 'line' ? { w: 30, thickness: 2, name: 'Line' } :
       type === 'circle' ? { r: 9, name: 'Circle' } : { w: 18, h: 18, name: 'Square' })
   };
+  if(type === 'line') setShapeLook(layer, { stroke: shapeDefaults.stroke, width: Math.max(.5, shapeDefaults.width) });
+  else setShapeLook(Object.assign(layer, { fill: shapeDefaults.fill }), shapeDefaults);
   currentState().layers.push(layer);
   selectedLayerId = layer.id;
   if(window.clearFontPanel) window.clearFontPanel();
   if(window.syncImageControls) window.syncImageControls();
   render();
-  if(window.updateLayerToolbar) window.updateLayerToolbar();
+  updateLayerToolbar();
 }
 
 document.getElementById('btnAddLineShape')?.addEventListener('click', () => addPrimitiveShape('line'));
 document.getElementById('btnAddSquareShape')?.addEventListener('click', () => addPrimitiveShape('rect'));
 document.getElementById('btnAddCircleShape')?.addEventListener('click', () => addPrimitiveShape('circle'));
 
-const shapeColorInput = document.getElementById('shapeColorInput');
-let shapeColorHistoryStarted = false;
+// ── Shape fill and outline ───────────────────────────────────────────────────
+const isShapeLayer = layer => !!layer && ['line', 'rect', 'circle'].includes(layer.type);
+const LINE_UNIT_MM = .35; // one step of a line's saved thickness
+let shapeDefaults = { fillOn: true, fill: '#111111', strokeOn: false, stroke: '#b4436c', width: .5 };
+function shapeLook(layer){
+  if(layer.type === 'line') return { fillOn: false, fill: layer.fill, strokeOn: true, stroke: layer.fill, width: (layer.thickness || 1) * LINE_UNIT_MM };
+  return { fillOn: !layer.strokeOnly, fill: layer.fill, strokeOn: !!(layer.strokeOnly || layer.stroke), stroke: layer.stroke || layer.fill, width: layer.strokeWidth ?? .25 };
+}
+function setShapeLook(layer, change){
+  const before = shapeLook(layer), look = { ...before, ...change };
+  if(look.strokeOn && !before.strokeOn && !('width' in change)) look.width = shapeDefaults.width;
+  if(layer.type === 'line'){
+    layer.fill = look.stroke;
+    layer.thickness = look.width / LINE_UNIT_MM;
+    return;
+  }
+  // A shape always keeps a fill or an outline, so it never disappears.
+  if(!look.fillOn && !look.strokeOn) look[change.fillOn === false ? 'strokeOn' : 'fillOn'] = true;
+  const ownOutline = layer.stroke || 'stroke' in change || look.fillOn === !!layer.strokeOnly;
+  layer.strokeOnly = !look.fillOn;
+  layer.fill = look.fill;
+  if(look.strokeOn){
+    if(ownOutline) layer.stroke = look.stroke;
+    layer.strokeWidth = look.width;
+  } else { delete layer.stroke; delete layer.strokeWidth; }
+}
+Object.assign(window, { shapeLook, setShapeLook });
+const shapeControls = Object.fromEntries(['shapeFillOn', 'shapeFill', 'shapeStrokeOn', 'shapeStroke', 'shapeStrokeWidth', 'shapeStrokeWidthValue', 'shapeStatus', 'shapeFillRow', 'shapeStrokeName'].map(id => [id, document.getElementById(id)]));
 function syncShapeColorControl(){
-  if(!shapeColorInput) return;
-  const layer = selectedLayer();
-  const isShape = layer && ['line', 'rect', 'circle'].includes(layer.type);
-  shapeColorInput.disabled = !isShape;
-  if(isShape) shapeColorInput.value = /^#[0-9a-f]{6}$/i.test(layer.fill || '') ? layer.fill : '#000000';
-  const status = document.getElementById('shapeColorStatus');
-  if(status) status.textContent = isShape
-    ? `Changing this color affects only the selected ${layer.name || layer.type}.`
-    : 'Select a line, square, or circle to change its color.';
+  const layer = selectedLayer(), chosen = isShapeLayer(layer), look = chosen ? shapeLook(layer) : shapeDefaults, line = chosen && layer.type === 'line', ui = shapeControls;
+  const color = value => /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#000000';
+  ui.shapeStatus.textContent = chosen ? `Editing the selected ${(layer.name || layer.type).toLowerCase()}.` : 'New shapes use these colors.';
+  ui.shapeFillRow.hidden = line;
+  ui.shapeStrokeOn.hidden = line;
+  ui.shapeStrokeName.textContent = line ? 'Line color' : 'Outline';
+  ui.shapeFillOn.checked = look.fillOn; ui.shapeStrokeOn.checked = look.strokeOn;
+  ui.shapeFill.value = color(look.fill); ui.shapeStroke.value = color(look.stroke);
+  ui.shapeStrokeWidth.value = look.width;
+  ui.shapeStrokeWidthValue.textContent = `${+Number(look.width).toFixed(2)} mm`;
+  syncBarcodeControls();
 }
 window.syncShapeColorControl = syncShapeColorControl;
-
-shapeColorInput?.addEventListener('input', () => {
+let shapeEditing = false;
+function changeShape(change){
   const layer = selectedLayer();
-  if(!layer || !['line', 'rect', 'circle'].includes(layer.type)) return;
-  if(!shapeColorHistoryStarted){
-    pushHistory();
-    shapeColorHistoryStarted = true;
+  if(isShapeLayer(layer)){
+    if(!shapeEditing){ pushHistory(); shapeEditing = true; }
+    setShapeLook(layer, change);
+    render(); updateLayerToolbar();
+  } else {
+    Object.assign(shapeDefaults, change);
+    if(!shapeDefaults.fillOn && !shapeDefaults.strokeOn) shapeDefaults[change.fillOn === false ? 'strokeOn' : 'fillOn'] = true;
+    syncShapeColorControl();
   }
-  layer.fill = shapeColorInput.value;
-  render();
-});
-shapeColorInput?.addEventListener('change', () => { shapeColorHistoryStarted = false; });
-shapeColorInput?.addEventListener('blur', () => { shapeColorHistoryStarted = false; });
+}
+for(const [control, read] of [
+  [shapeControls.shapeFillOn, input => ({ fillOn: input.checked })], [shapeControls.shapeFill, input => ({ fillOn: true, fill: input.value })],
+  [shapeControls.shapeStrokeOn, input => ({ strokeOn: input.checked })], [shapeControls.shapeStroke, input => ({ strokeOn: true, stroke: input.value })],
+  [shapeControls.shapeStrokeWidth, input => ({ strokeOn: true, width: Number(input.value) })]
+]){
+  control.addEventListener('input', () => changeShape(read(control)));
+  control.addEventListener('change', () => { shapeEditing = false; });
+}
+
+// ── Barcode ──────────────────────────────────────────────────────────────────
+const barcodeControls = Object.fromEntries(['barcodeValue', 'barcodeStandard', 'barcodeFree', 'barcodeBars', 'barcodePaper', 'barcodeStatus'].map(id => [id, document.getElementById(id)]));
+let barcodeDefaults = { barcodeValue: '0000000000000', barcodeType: 'ean13', color: '#000000', bgColor: '#ffffff' }, barcodeEditing = false;
+function syncBarcodeControls(){
+  const layer = selectedLayer(), chosen = layer?.type === 'barcode', from = chosen ? { ...barcodeDefaults, ...layer } : barcodeDefaults, ui = barcodeControls;
+  const free = from.barcodeType === 'custom', digits = String(from.barcodeValue).replace(/\D/g, '').length;
+  if(document.activeElement !== ui.barcodeValue || ui.barcodeValue.value !== String(from.barcodeValue)) ui.barcodeValue.value = from.barcodeValue;
+  ui.barcodeValue.maxLength = free ? 20 : 13;
+  ui.barcodeStandard.setAttribute('aria-pressed', String(!free)); ui.barcodeFree.setAttribute('aria-pressed', String(free));
+  ui.barcodeStandard.classList.toggle('active', !free); ui.barcodeFree.classList.toggle('active', free);
+  ui.barcodeBars.value = from.color; ui.barcodePaper.value = from.bgColor;
+  ui.barcodeStatus.textContent = `${chosen ? 'Editing the selected barcode.' : 'New barcodes use these settings.'}${!free && digits !== 13 ? ` A standard barcode needs 13 digits, this has ${digits}.` : ''}`;
+}
+function changeBarcode(change){
+  const layer = selectedLayer();
+  if(layer?.type === 'barcode'){
+    if(!barcodeEditing){ pushHistory(); barcodeEditing = true; }
+    Object.assign(layer, change);
+    render();
+  } else { Object.assign(barcodeDefaults, change); syncBarcodeControls(); }
+}
+for(const [id, key] of [['barcodeValue', 'barcodeValue'], ['barcodeBars', 'color'], ['barcodePaper', 'bgColor']]){
+  barcodeControls[id].addEventListener('input', event => changeBarcode({ [key]: event.target.value }));
+  barcodeControls[id].addEventListener('change', () => { barcodeEditing = false; });
+}
+for(const [id, type] of [['barcodeStandard', 'ean13'], ['barcodeFree', 'custom']]) barcodeControls[id].addEventListener('click', () => { changeBarcode({ barcodeType: type }); barcodeEditing = false; });
+document.getElementById('btnAddBarcode').addEventListener('click', () => addBarcodeLayer(barcodeDefaults.barcodeValue, barcodeDefaults.barcodeType));
+window.editBarcode = layer => {
+  selectedLayerId = layer.id;
+  showEditorTab('extras');
+  render(); updateLayerToolbar();
+  document.getElementById('section-barcode').scrollIntoView({ block: 'start' });
+  barcodeControls.barcodeValue.focus({ preventScroll: true }); barcodeControls.barcodeValue.select();
+};
 
 // ── Tracklist ─────────────────────────────────────────────────────────────────
 let tracksA = [
@@ -321,6 +483,9 @@ let tracksB = [
 ];
 
 function renderTracksUI(syncCanvas = true) {
+  const respace = syncCanvas && state['jcard-back'].layers.length > 0 && window.tracksFollowLayout();
+  const sideCount = () => ['A', 'B'].map(side => state['jcard-back'].layers.filter(layer => layer.role === `backTrack${side}`).length).join();
+  const countBefore = sideCount();
   const renderList = (list, containerId, totalId, side) => {
     const container = document.getElementById(containerId);
     container.innerHTML = '';
@@ -346,6 +511,11 @@ function renderTracksUI(syncCanvas = true) {
       timeInput.value = t.time;
       timeInput.setAttribute('aria-label', `Side ${side} track ${i + 1} duration`);
       timeInput.addEventListener('input', () => updateTrack(side, i, 'time', timeInput.value));
+      timeInput.addEventListener('change', () => {
+        const time = tidyTime(timeInput.value);
+        if(!time){ notify('Write the length as minutes:seconds, for example 3:45.'); return; }
+        if(time !== timeInput.value){ timeInput.value = time; updateTrack(side, i, 'time', time); }
+      });
       const removeButton = document.createElement('button');
       removeButton.type = 'button';
       removeButton.className = 'track-remove-btn';
@@ -357,19 +527,23 @@ function renderTracksUI(syncCanvas = true) {
         state['jcard-back'].deletedTracks ||= [];
         state['jcard-back'].deletedTracks.push({ side, index: i, track: { ...list[i] },
           layers: state['jcard-back'].layers.filter(layer => layer.trackId === list[i].id).map(layer => ({ ...layer })) });
-        list.splice(i, 1);
+        const [removed] = list.splice(i, 1);
         renderTracksUI();
+        notify(`${removed.name || 'Song'} removed`, { label: 'Undo', run: undo });
       });
       row.append(index, nameInput, timeInput, removeButton);
+      window.addTrackGrip(row, side, i);
       container.appendChild(row);
     });
     const m = Math.floor(totalSec/60);
     const s = String(totalSec%60).padStart(2,'0');
-    document.getElementById(totalId).textContent = `TOTAL ${m}:${s}`;
+    document.getElementById(totalId).textContent = `${m}:${s}`;
   };
   renderList(tracksA, 'tracksA', 'totalA', 'A');
   renderList(tracksB, 'tracksB', 'totalB', 'B');
   if(syncCanvas) syncTracksToCanvas();
+  if(respace && countBefore !== sideCount()) window.relayoutTracks();
+  window.updateTapeMeters();
 }
 
 window.updateTrack = (side, idx, field, val) => {
@@ -382,23 +556,35 @@ window.updateTrack = (side, idx, field, val) => {
     if(match) totalSec += parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
   });
   const total = document.getElementById(side === 'A' ? 'totalA' : 'totalB');
-  if(total) total.textContent = `TOTAL ${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
+  if(total) total.textContent = `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
+  window.updateTapeMeters();
   syncTracksToCanvas();
 };
+
+// Accepts 3:45, 3.45, 3 (minutes) and 1:02:30. Anything else is left as typed.
+function tidyTime(value){
+  const text = String(value).trim().replace(/[.,;]/g, ':');
+  if(!text) return '0:00';
+  if(/^\d{1,3}$/.test(text)) return `${Number(text)}:00`;
+  const long = /^(\d{1,2}):([0-5]?\d):([0-5]\d)$/.exec(text);
+  if(long) return `${long[1] * 60 + Number(long[2])}:${long[3]}`;
+  return /^\d{1,3}:[0-5]\d$/.test(text) ? text : null;
+}
+window.tidyTime = tidyTime;
 
 function addTrack(side) {
   const nameInput = document.getElementById(`addName${side}`);
   const timeInput = document.getElementById(`addTime${side}`);
   const list = side === 'A' ? tracksA : tracksB;
   const name = nameInput.value.trim();
-  const time = timeInput.value.trim() || '0:00';
+  const time = tidyTime(timeInput.value);
   if(!name){
-    alert('Enter a track title before adding it.');
+    notify('Type a song title first.');
     nameInput.focus();
     return;
   }
-  if(!/^(\d{1,3}):([0-5]\d)$/.test(time)){
-    alert('Enter the duration as minutes:seconds, for example 3:45.');
+  if(!time){
+    notify('Write the length as minutes:seconds, for example 3:45.');
     timeInput.focus();
     return;
   }
@@ -407,6 +593,7 @@ function addTrack(side) {
   nameInput.value = '';
   timeInput.value = '';
   renderTracksUI();
+  nameInput.focus();
 }
 document.getElementById('btnAddA').onclick = () => addTrack('A');
 document.getElementById('btnAddB').onclick = () => addTrack('B');
@@ -433,12 +620,12 @@ let tracklistSettings = {
   labelFormat: 'bullet' // 'bullet' | 'slash' | 'lines'
 };
 
-function formatTracklistForLabel(tracks, fmt = tracklistSettings.labelFormat){
+function formatTracklistForLabel(tracks, fmt = tracklistSettings.labelFormat, { times = true, plain = false } = {}){
   const sep = fmt === 'slash' ? ' / ' : fmt === 'lines' ? '\n' : (tracklistSettings.showBullet ? ' • ' : ' / ');
   return tracks.map((t, i) => {
     const num = tracklistSettings.showTrackNum ? `${i+1}. ` : '';
-    const dur = (tracklistSettings.showDuration && t.time) ? ` (${t.time})` : '';
-    return `${num}${t.name.toUpperCase()}${dur}`;
+    const dur = (times && tracklistSettings.showDuration && t.time && t.time !== '0:00') ? ` (${t.time})` : '';
+    return `${num}${plain ? t.name : t.name.toUpperCase()}${dur}`;
   }).join(sep);
 }
 
@@ -493,12 +680,12 @@ function syncTracksToCanvas() {
     l.role !== 'coverTrackSummary'
   );
 
-  // 1. Spine Title (Rotated -90° centred on spine strip x=26.5..39mm → centre x=32.75)
+  // 1. Spine Title (reads top to bottom, so it is upright when the case lies cover up; centred on spine strip x=26.5..39mm → centre x=32.75)
   jc.layers.push({
-    id: uid(), type: 'text', text: `${artist.toUpperCase()} • ARTIST NAME 2`,
-    font: fontForText(artist, 'mono'), size: 2.4, color: textColor, bold: true, italic: false,
-    align: 'center', textCase: 'upper', rotation: -90, opacity: 1,
-    x: 32.75, y: 50.75, role: 'spineText'
+    id: uid(), type: 'text', text: `${artist.toUpperCase()} • ${album.toUpperCase()}`,
+    font: fontForText(`${artist} ${album}`, 'mono'), size: 2.4, color: textColor, bold: true, italic: false,
+    align: 'center', textCase: 'upper', rotation: 90, opacity: 1,
+    x: 32.75, y: 50.75, fitW: 94, role: 'spineText'
   });
 
   // 2. Flap – "Side A" label (rotated 90°, sitting in the flap strip x=0..26.5)
@@ -516,7 +703,7 @@ function syncTracksToCanvas() {
       id: uid(), type: 'wraptext', text: bulletA,
       font: fontForText(bulletA, 'sans'), size: 2.5, color: textColor, bold: true, italic: false,
       align: 'center', rotation: 90, opacity: 1, maxW: 60, lineHeight: 1.35,
-      x: 13, y: 35, role: 'flapTracks'
+      x: 13, y: 35, fitH: 14, role: 'flapTracks'
     });
   }
 
@@ -546,7 +733,7 @@ function syncTracksToCanvas() {
       text: artist.toUpperCase(),
       font: fontForText(artist, 'mono'), size: 2.3, color: textColor, bold: true, italic: false,
       align: 'center', textCase: 'none', rotation: 0, opacity: 1,
-      x: 71.5, y: 70, role: 'artistName'
+      x: 71.5, y: 70, fitW: 50, role: 'artistName'
     });
   }
   jc.layers.push({
@@ -554,10 +741,10 @@ function syncTracksToCanvas() {
     text: title,
     font: fontForText(title, 'display'), size: 5.4, color: textColor, bold: true, italic: false,
     lineHeight: 1.12, align: 'center', textCase: 'upper', rotation: 0, opacity: 1,
-    x: 71.5, y: 46, role: 'albumName'
+    x: 71.5, y: 46, fitW: 50, role: 'albumName'
   });
   jc.layers.push({
-    id: uid(), type: 'text', text: `${allTracks.length} TRACKS • ${runtime}`,
+    id: uid(), type: 'text', text: `${allTracks.length} TRACKS${runtimeSeconds ? ` • ${runtime}` : ''}`,
     font: 'mono', size: 2, color: '#7A6045', bold: true, letterSpacing: 0.1,
     align: 'center', textCase: 'upper', x: 71.5, y: 85, rotation: 0, opacity: 1,
     role: 'coverTrackSummary'
@@ -586,7 +773,7 @@ function syncTracksToCanvas() {
       text: `${album.toUpperCase()} • MUSIC: ${artist.toUpperCase()}`,
       font: fontForText(`${album} ${artist}`, 'mono'), size: 2.1, color: textColor, bold: true, italic: false,
       align: 'left', textCase: 'none', rotation: 0, opacity: 1,
-      x: panelX + 3, y: 8, role: 'backHeader'
+      x: panelX + 3, y: 8, fitW: 58, role: 'backHeader'
     });
 
     if (!tracklistSettings.hideTracklist) {
@@ -601,13 +788,13 @@ function syncTracksToCanvas() {
       // Side A tracks
       tracksA.forEach((t, i) => {
         const numPrefix = tracklistSettings.showTrackNum ? `${i + 1}. ` : '';
-        const durStr = (tracklistSettings.showDuration && t.time) ? ` (${t.time})` : '';
+        const durStr = (tracklistSettings.showDuration && t.time && t.time !== '0:00') ? ` (${t.time})` : '';
         back.layers.push({
           id: uid(), type: 'text',
           text: `${numPrefix}${t.name}${durStr}`,
           font: fontForText(t.name, 'sans'), size: 2.8, color: textColor, bold: false, italic: false,
           align: 'left', textCase: 'none', rotation: 0, opacity: 1,
-          x: panelX + 5, y: 21 + i * 4.3, role: 'backTrackA', trackId: t.id
+          x: panelX + 5, y: 21 + i * 4.3, fitW: 57, role: 'backTrackA', trackId: t.id
         });
       });
 
@@ -623,13 +810,13 @@ function syncTracksToCanvas() {
       // Side B tracks
       tracksB.forEach((t, i) => {
         const numPrefix = tracklistSettings.showTrackNum ? `${i + 1}. ` : '';
-        const durStr = (tracklistSettings.showDuration && t.time) ? ` (${t.time})` : '';
+        const durStr = (tracklistSettings.showDuration && t.time && t.time !== '0:00') ? ` (${t.time})` : '';
         back.layers.push({
           id: uid(), type: 'text',
           text: `${numPrefix}${t.name}${durStr}`,
           font: fontForText(t.name, 'sans'), size: 2.8, color: textColor, bold: false, italic: false,
           align: 'left', textCase: 'none', rotation: 0, opacity: 1,
-          x: panelX + 5, y: sideBY + 6 + i * 4.3, role: 'backTrackB', trackId: t.id
+          x: panelX + 5, y: sideBY + 6 + i * 4.3, fitW: 57, role: 'backTrackB', trackId: t.id
         });
       });
     }
@@ -785,6 +972,7 @@ function syncTracksToLabel(forceOverwrite = false) {
     });
   }
 
+  window.tidyLabels();
   if(window.syncLabelControlsFromCanvas) window.syncLabelControlsFromCanvas();
 }
 
@@ -793,13 +981,6 @@ function syncLabelControlsFromCanvas() {
   const pieceId = isLabelB ? 'label-b' : 'label-a';
   const pState = state[pieceId];
   if(!pState) return;
-
-  const btnA = document.getElementById('lblQuickSideA');
-  const btnB = document.getElementById('lblQuickSideB');
-  if(btnA && btnB){
-    btnA.classList.toggle('active-piece', !isLabelB);
-    btnB.classList.toggle('active-piece', isLabelB);
-  }
 
   const trackRole = isLabelB ? 'labelTracksB' : 'labelTracksA';
   const sideRole = isLabelB ? 'labelSideB' : 'labelSideA';
@@ -870,18 +1051,10 @@ function initLabelControlsUI() {
   // Format buttons
   const setLabelFmt = (fmt) => {
     tracklistSettings.labelFormat = fmt;
-    const isB = currentPieceId === 'label-b';
-    const tracks = isB ? tracksB : tracksA;
-    const formatted = formatTracklistForLabel(tracks, fmt);
-    const p = getActiveLabel();
-    const role = isB ? 'labelTracksB' : 'labelTracksA';
-    let layer = p.layers.find(l => l.role === role || l.type === 'wraptext');
-    if(layer){
-      layer.text = formatted;
-      layer.isCustom = true;
-    }
-    const input = document.getElementById('lblTracksInput');
-    if(input) input.value = formatted;
+    pushHistory();
+    const layer = getActiveLabel().layers.find(l => l.role === (currentPieceId === 'label-b' ? 'labelTracksB' : 'labelTracksA'));
+    if(layer){ layer.isCustom = false; layer.text = formatTracklistForLabel(currentPieceId === 'label-b' ? tracksB : tracksA, fmt, { plain: true }); }
+    syncTracksToLabel();
     render();
   };
 
@@ -985,12 +1158,35 @@ function initFontAlignControls(){
     btn.addEventListener('click', () => {
       const layer = selectedLayer();
       const targets = selectedTrackLayers().length ? selectedTrackLayers() : [layer].filter(item => item && ['text', 'wraptext'].includes(item.type));
-      if(targets.length) targets.forEach(item => { item.align = al; });
+      if(targets.length){ pushHistory(); targets.forEach(item => alignText(item, al)); }
       else defaultFontSettings.align = al;
       updateAlignButtons(al);
       render();
     });
   });
+}
+
+// The part of the piece an item sits on: flap, spine or cover on a J-card, otherwise the whole label.
+function panelAt(x, piece = currentPiece()){
+  if(piece.shape === 'label') return { x: 0, w: piece.w };
+  if(x < JCARD_FLAP_W) return { x: 0, w: JCARD_FLAP_W };
+  if(x < JCARD_FLAP_W + JCARD_SPINE_W) return { x: JCARD_FLAP_W, w: JCARD_SPINE_W };
+  return { x: JCARD_FLAP_W + JCARD_SPINE_W, w: JCARD_FRONT_W };
+}
+// Where new items land: the middle of the cover, not the fold.
+const newItemX = piece => piece.shape === 'label' ? piece.w / 2 : JCARD_FLAP_W + JCARD_SPINE_W + JCARD_FRONT_W / 2;
+// Upright lines move to that side of their panel. Turned text and blocks keep their place.
+function alignText(layer, align){
+  const before = layerVisualCenter(layer), move = layer.type === 'text' && !layer.locked && document.getElementById('freePlacementToggle').checked;
+  layer.align = align;
+  if(!move) return;
+  if(layer.rotation){
+    const after = layerVisualCenter(layer);
+    layer.x += before.x - after.x; layer.y += before.y - after.y;
+    return;
+  }
+  const panel = panelAt(before.x), margin = 4.5;
+  layer.x = align === 'left' ? panel.x + margin : align === 'right' ? panel.x + panel.w - margin : panel.x + panel.w / 2;
 }
 
 function selectTrackSide(side){
@@ -1016,6 +1212,8 @@ function applyFontToSelected(keys){
   const targets = selectedTrackLayers().length ? selectedTrackLayers() : [layer].filter(item => item && ['text', 'wraptext'].includes(item.type));
   for(const target of targets.length ? targets : [defaultFontSettings]){
     properties.forEach(key => { target[key] = vals[key]; });
+    // Choosing a size by hand turns off shrink-to-fit.
+    if(properties.includes('size')){ target.fitW = 0; target.fitH = 0; }
     if(properties.includes('fontWeight')) target.bold = vals.fontWeight >= 700;
     if(properties.includes('allCaps')) target.textCase = vals.allCaps ? 'upper' : 'none';
   }
@@ -1153,25 +1351,6 @@ function initTracklistSettings() {
     });
   }
 
-  const btnSideA = document.getElementById('btnSideA');
-  const btnSideB = document.getElementById('btnSideB');
-  if(btnSideA && btnSideB){
-    btnSideA.addEventListener('click', () => {
-      btnSideA.classList.add('active');
-      btnSideB.classList.remove('active');
-      if(currentPieceId === 'label-b') switchPiece('label-a');
-      else if(currentPieceId === 'jcard-back') switchPiece('jcard');
-      document.getElementById('sideA')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-    btnSideB.addEventListener('click', () => {
-      btnSideB.classList.add('active');
-      btnSideA.classList.remove('active');
-      if(currentPieceId === 'label-a') switchPiece('label-b');
-      else if(currentPieceId === 'jcard') switchPiece('jcard-back');
-      document.getElementById('sideB')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-  }
-
   const chkHide = document.getElementById('chkHideTracklist');
   if(chkHide){
     chkHide.checked = tracklistSettings.hideTracklist;
@@ -1211,6 +1390,15 @@ function initTracklistSettings() {
   const lyricsTa = document.getElementById('lyricsBlockText');
   if(lyricsTa){
     lyricsTa.addEventListener('input', (e) => {
+      const back = state['jcard-back'];
+      if(e.target.value.trim() && !back.layers.some(layer => layer.role === 'lyrics')){
+        back.deletedDynamicKeys = (back.deletedDynamicKeys || []).filter(key => key !== 'lyrics');
+        back.layers.push({
+          id: uid(), type: 'wraptext', text: '', font: 'sans', size: 1.8, color: currentTextColor,
+          bold: false, align: 'left', maxW: 22, lineHeight: 1.35, rotation: 0, opacity: 1,
+          x: JCARD_FLAP_W / 2, y: JCARD_H / 2, role: 'lyrics'
+        });
+      }
       updateLayerText('lyrics', e.target.value);
     });
   }
@@ -1228,7 +1416,7 @@ function initCoverArt(){
   function handleFiles(files){
     Array.from(files).forEach(file => {
       if(!file.type.startsWith('image/')){
-        alert(`"${file.name}" is not an image file.`);
+        notify(`${file.name} is not a picture. Use JPG, PNG, WebP or SVG.`);
         return;
       }
       const reader = new FileReader();
@@ -1240,6 +1428,7 @@ function initCoverArt(){
         const dataUrl = String(reader.result || '');
         const img = new Image();
         img.onload = () => {
+          pushHistory();
           artworkImages.push({ img, url: dataUrl, dataUrl, name: file.name });
           selectedArtworkIdx = artworkImages.length - 1;
           uploadCountEl.textContent = artworkImages.length;
@@ -1248,7 +1437,7 @@ function initCoverArt(){
         };
         img.onerror = () => {
           console.error('Failed to decode artwork image:', file.name);
-          alert(`Could not load "${file.name}".`);
+          notify(`${file.name} could not be opened as a picture.`);
         };
         img.src = dataUrl;
       };
@@ -1257,15 +1446,16 @@ function initCoverArt(){
     uploadInput.value = '';
   }
 
+  window.addArtworkFiles = handleFiles;
   uploadInput.addEventListener('change', (e) => handleFiles(e.target.files));
 
+  dropZone.addEventListener('click', event => {
+    if(!event.target.closest('label')) uploadInput.click();
+  });
   dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
   dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-  dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZone.classList.remove('dragover');
-    handleFiles(e.dataTransfer.files);
-  });
+  // The page-wide drop handler takes the files.
+  dropZone.addEventListener('drop', () => dropZone.classList.remove('dragover'));
 
   function renderArtThumbs(){
     thumbsContainer.innerHTML = '';
@@ -1296,6 +1486,7 @@ function initCoverArt(){
       });
       thumb.appendChild(deleteButton);
       thumb.addEventListener('click', () => {
+        pushHistory();
         selectedArtworkIdx = i;
         renderArtThumbs();
         applyArtworkToCanvas();
@@ -1386,8 +1577,10 @@ function initCoverArt(){
         role: 'coverArt'
       });
       selectedLayerId = currentState().layers[0].id;
+      window.placePhotoInLayout();
       render();
       syncImageControls();
+      updateLayerToolbar();
       return;
     }
 
@@ -1416,10 +1609,13 @@ function initCoverArt(){
       document.getElementById('artOpacity').value = String(Math.round(artSettings.opacity * 100));
       document.getElementById('artOpacityVal').textContent = `${Math.round(artSettings.opacity * 100)}%`;
     }
-    for(const id of ['artZoom', 'artRotate', 'artOpacity', 'btnArtFit', 'btnArtFill',
+    for(const id of ['artZoom', 'artRotate', 'artOpacity', 'btnArtFit', 'btnArtFill', 'btnArtWrap',
       'btnRotateCCW', 'btnRotateCW', 'btnResetRotate', 'btnResetArt']){
       document.getElementById(id).disabled = !imageSelected || cropActive;
     }
+    const hasPhoto = artworkImages.length || PIECES.some(piece => state[piece.id].layers.some(item => item.type === 'image' && !['styleArt', 'spineArt', 'labelArt'].includes(item.role)));
+    document.querySelector('.ca-controls').classList.toggle('idle', !hasPhoto);
+    document.getElementById('btnAddSelectedImage').hidden = !hasPhoto;
     const flipTarget = imageSelected ? layer : {};
     for(const [id, axis] of [['btnFlipHorizontal', 'flipX'], ['btnFlipVertical', 'flipY']]){
       const button = document.getElementById(id);
@@ -1429,6 +1625,7 @@ function initCoverArt(){
 
     document.getElementById('btnArtFit').classList.toggle('active', imageSelected && layer.sizing === 'fit');
     document.getElementById('btnArtFill').classList.toggle('active', imageSelected && layer.sizing === 'fill');
+    document.getElementById('btnArtWrap').classList.toggle('active', imageSelected && layer.sizing === 'wrap');
     document.getElementById('btnStartCrop').disabled = !imageSelected || cropActive;
     document.getElementById('btnApplyCrop').disabled = !cropActive;
     document.getElementById('btnCancelCrop').disabled = !cropActive;
@@ -1513,19 +1710,30 @@ function initCoverArt(){
     document.getElementById('artOpacityVal').textContent = artOpacity.value + '%';
     render();
   });
-  for(const [id, sizing] of [['btnArtFit', 'fit'], ['btnArtFill', 'fill']]){
+  for(const [id, sizing] of [['btnArtFit', 'fit'], ['btnArtFill', 'fill'], ['btnArtWrap', 'wrap']]){
     document.getElementById(id).addEventListener('click', () => {
       const layer = editableImage();
-      if(!layer) return;
+      if(!layer || refuseLocked(layer)) return;
       pushHistory();
-      const piece = currentPiece();
-      const ratio = sizing === 'fit' ? Math.min(piece.w/layer.w, piece.h/layer.h)
-        : Math.max(piece.w/layer.w, piece.h/layer.h);
-      layer.w *= ratio;
-      layer.h *= ratio;
+      const piece = currentPiece(), panel = sizing === 'wrap' ? { x: 0, w: piece.w } : panelAt(layer.x);
+      const sideways = Math.abs(layer.rotation || 0) % 180 === 90;
+      const w = sideways ? piece.h : panel.w, h = sideways ? panel.w : piece.h;
+      const natural = layer._img?.naturalWidth ? layer._img.naturalWidth / layer._img.naturalHeight : layer.w / layer.h;
+      layer.x = panel.x + panel.w / 2; layer.y = piece.h / 2;
+      if(sizing === 'fit'){
+        layer.w = Math.min(w, h * natural); layer.h = layer.w / natural;
+        layer.crop = { left: 0, right: 0, top: 0, bottom: 0 };
+      } else {
+        // Fill exactly and trim what would run over the fold.
+        const across = Math.max(0, (1 - w / h / natural) / 2), down = Math.max(0, (1 - natural / (w / h)) / 2);
+        layer.w = w; layer.h = h;
+        layer.crop = { left: across, right: across, top: down, bottom: down };
+      }
+      layer.cropBaseSize = { w: layer.w, h: layer.h };
       layer.sizing = sizing;
       render();
       syncImageControls();
+      updateLayerToolbar();
     });
   }
   for(const [id, delta] of [['btnRotateCCW', -90], ['btnRotateCW', 90]]){
@@ -1564,12 +1772,7 @@ function initCoverArt(){
 }
 
 // ── Studio / Logos ────────────────────────────────────────────────────────────
-const STUDIO_LOGOS = {
-  'lo-fi':  { src: 'assets/logos/logo_lofi.jpg',  name: 'Lo-Fi Stereo', w: 18, h: 12 },
-  'hifi':   { src: 'assets/logos/logo_hifi.jpg',  name: 'Hi-Fi Stereo', w: 18, h: 12 },
-  'hi-fi':  { src: 'assets/logos/logo_hifi.jpg',  name: 'Hi-Fi Stereo', w: 18, h: 12 },
-  
-};
+// The built-in logos are drawn in js/logos.js.
 
 // Preloaded logo images cache
 const logoImgCache = {};
@@ -1592,14 +1795,16 @@ function getOrLoadLogoImage(src, callback) {
 }
 
 function initStudio(){
-  // Preload all default logos
-  Object.values(STUDIO_LOGOS).forEach(item => {
-    const img = new Image();
-    img.src = item.src;
-    logoImgCache[item.src] = img;
-  });
-
   // Handle logo clicks
+  document.getElementById('studioLogosGrid').append(...Object.entries(STUDIO_LOGOS).map(([id, logo]) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'studio-logo-item';
+    item.dataset.logo = id;
+    item.title = item.ariaLabel = `Add the ${logo.name} logo`;
+    item.innerHTML = logoMarkup(logo, 'currentColor');
+    return item;
+  }));
   document.querySelectorAll('.studio-logo-item').forEach(item => {
     item.addEventListener('click', () => {
       const logoId = item.dataset.logo;
@@ -1695,7 +1900,7 @@ function initStudio(){
             src: customSrc,
             w: w,
             h: h,
-            x: Math.round(p.w / 2),
+            x: Math.round(newItemX(p) * 2) / 2,
             y: Math.max(10, Math.round(p.h - 15)),
             rotation: 0,
             opacity: 1,
@@ -1707,6 +1912,8 @@ function initStudio(){
           const libraryItem = logoGrid.querySelector(`[data-custom-logo="${logoIndex}"]`);
           libraryItem?.classList.add('selected');
           render();
+          syncImageControls();
+          updateLayerToolbar();
         });
       };
       reader.readAsDataURL(file);
@@ -1728,7 +1935,7 @@ function addLogoLayer(logoId){
       const layer = {
         id: uid(), type: 'image', _img: img, src: logo.dataUrl,
         w, h: Math.round((w / aspect) * 10) / 10,
-        x: Math.round(p.w / 2), y: Math.max(10, Math.round(p.h - 15)),
+        x: Math.round(newItemX(p) * 2) / 2, y: Math.max(10, Math.round(p.h - 15)),
         rotation: 0, opacity: 1, role: 'logo', name: logo.name
       };
       currentState().layers.push(layer);
@@ -1736,11 +1943,14 @@ function addLogoLayer(logoId){
       document.querySelectorAll('.studio-logo-item').forEach(item => item.classList.remove('selected'));
       document.querySelector(`[data-custom-logo="${index}"]`)?.classList.add('selected');
       render();
+      syncImageControls();
+      updateLayerToolbar();
     });
     return;
   }
-  const def = STUDIO_LOGOS[logoId];
-  if(!def) return;
+  const logo = STUDIO_LOGOS[logoId];
+  if(!logo) return;
+  const def = { name: logo.name, w: logo.width, src: `data:image/svg+xml,${encodeURIComponent(logoMarkup(logo, window.stickerColor()))}` };
 
   getOrLoadLogoImage(def.src, (img) => {
     pushHistory();
@@ -1756,17 +1966,20 @@ function addLogoLayer(logoId){
       src: def.src,
       w: targetW,
       h: targetH,
-      x: Math.round(p.w / 2),
+      x: Math.round(newItemX(p) * 2) / 2,
       y: Math.max(10, Math.round(p.h - 14)),
       rotation: 0,
       opacity: 1,
       role: 'logo',
-      name: def.name || logoId
+      name: def.name || logoId,
+      logoId
     };
 
     currentState().layers.push(layer);
     selectedLayerId = layer.id;
     render();
+    syncImageControls();
+    updateLayerToolbar();
   });
 }
 
@@ -1812,6 +2025,7 @@ function getProjectSnapshot(){
     artSettings,
     artworkLibrary,
     selectedArtworkDataUrl: selectedArtwork?.dataUrl || null,
+    fonts: window.projectFontFiles(),
     customLogoLibrary: customLogoLibrary.map(({ dataUrl, name }) => ({ dataUrl, name })),
     print: { showCutMarks: printShowCutMarks, layout: structuredClone(printLayout) },
     view: {
@@ -1856,6 +2070,12 @@ async function restoreSavedProject(saved){
     console.error('Saved J-Card project has an invalid format.');
     alert('The saved project is invalid. A new design will be opened.');
     return false;
+  }
+
+  // Older designs had the spine text upside down; turn it once.
+  if(savedState.jcard && !savedState.jcard.spineTurned){
+    savedState.jcard.layers?.forEach?.(layer => { if(layer.role === 'spineText' && layer.rotation === -90) layer.rotation = 90; });
+    savedState.jcard.spineTurned = true;
   }
 
   PIECES.forEach(piece => {
@@ -1905,6 +2125,8 @@ async function restoreSavedProject(saved){
     if(saved.activeColorMode === 'text' || saved.activeColorMode === 'bg') activeColorMode = saved.activeColorMode;
     if(saved.defaultFontSettings && typeof saved.defaultFontSettings === 'object'){
       Object.assign(defaultFontSettings, saved.defaultFontSettings);
+      if(saved.defaultFontSettings.revision !== 2 && defaultFontSettings.font === 'sans') defaultFontSettings.font = 'ubuntu';
+      defaultFontSettings.revision = 2;
     }
     if(currentTextColor.toLowerCase() === '#17393a') currentTextColor = '#000000';
     if(defaultFontSettings.color?.toLowerCase() === '#17393a') defaultFontSettings.color = '#000000';
@@ -1994,10 +2216,12 @@ async function restoreSavedProject(saved){
 async function init() {
   initUiColorPreference();
   seedDefaults();
+  window.placeDefaultLabels();
+  state.jcard.spineTurned = true;
   window.defaultLayerTemplates = Object.fromEntries(PIECES.map(piece => [piece.id, structuredClone(state[piece.id].layers)]));
   document.body.inert = true;
   let restored;
-  try { restored = await restoreSavedProject(); }
+  try { await window.restoreFontLibrary(); restored = await restoreSavedProject(); }
   finally { document.body.inert = false; }
   buildTabs();
   initTabs();
@@ -2017,11 +2241,21 @@ async function init() {
   updateLayoutControls();
   const heading = document.getElementById('projectHeaderTitle');
   if(heading) heading.textContent = document.getElementById('albumNameInput').value.trim() || 'Untitled J-Card';
-  if(restored) document.getElementById('projectSaveStatus').textContent = 'Restored from this device';
+  if(restored) document.getElementById('projectSaveStatus').textContent = 'Restored from this browser';
   window.projectHistory?.reset();
   window.refreshDeletedItems?.();
+  // Load images on every piece now, so printing does not depend on viewing each one first.
+  PIECES.flatMap(piece => state[piece.id].layers).forEach(layer => {
+    if(layer.type !== 'image' || layer._img || !layer.src) return;
+    layer._img = new Image();
+    layer._img.onload = render;
+    layer._img.src = layer.src;
+  });
   if(activeColorMode === 'bg') setColorMode('bg');
   else setColorMode('text');
+  window.startAutosave();
+  window.loadProjectFonts();
+  window.welcomeFirstVisit();
 }
 window.onload = init;
 
@@ -2046,6 +2280,27 @@ btnColorControls.addEventListener('click', () => {
   }
 });
 
+// Toolbar menus close when attention moves elsewhere.
+const toolbarMenus = document.querySelectorAll('details.deleted-items-menu');
+document.addEventListener('pointerdown', event => {
+  toolbarMenus.forEach(menu => { if(!menu.contains(event.target)) menu.open = false; });
+  if(!event.target.closest('.popup-panel, #btnLayout, #btnColorControls')){
+    layoutPopup.classList.remove('open');
+    colorPopup.classList.remove('open');
+  }
+});
+document.addEventListener('keydown', event => {
+  if(event.key !== 'Escape') return;
+  toolbarMenus.forEach(menu => { menu.open = false; });
+  layoutPopup.classList.remove('open');
+  colorPopup.classList.remove('open');
+});
+
+document.getElementById('btnTheme').addEventListener('click', () => document.getElementById('themeDialog').showModal());
+document.querySelector('.overflow-menu').addEventListener('click', event => {
+  if(event.target.closest('button')) event.currentTarget.open = false;
+});
+
 document.getElementById('closeLayoutBtn').addEventListener('click', () => layoutPopup.classList.remove('open'));
 const closeColorBodyBtn = document.getElementById('closeColorBodyBtn');
 if (closeColorBodyBtn) {
@@ -2063,75 +2318,65 @@ const hexColorInput = document.getElementById('hexColorInput');
 const nativeColorPicker = document.getElementById('nativeColorPicker');
 const btnEyeDropper = document.getElementById('btnEyeDropper');
 
-function darkenHex(hex, factor){
-  const channels = hex.slice(1).match(/.{2}/g).map(value => Math.round(parseInt(value, 16) * factor));
-  return `#${channels.map(value => value.toString(16).padStart(2, '0')).join('')}`;
-}
-
 function applyUiColor(accentColor, textColor){
-  const root = document.documentElement;
-  root.style.setProperty('--primary', accentColor);
-  root.style.setProperty('--primary-hover', darkenHex(accentColor, 0.82));
-  root.style.setProperty('--accent', accentColor);
-  root.style.setProperty('--ui-header', darkenHex(accentColor, 0.55));
-  root.style.setProperty('--text-main', textColor);
+  const root = document.documentElement.style;
+  if(!accentColor){
+    for(const name of ['--user-primary', '--user-on-primary', '--user-text']) root.removeProperty(name);
+    return;
+  }
+  const [r, g, b] = accentColor.slice(1).match(/.{2}/g).map(value => {
+    const channel = parseInt(value, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  root.setProperty('--user-primary', accentColor);
+  root.setProperty('--user-on-primary', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#17181a' : '#ffffff');
+  root.setProperty('--user-text', textColor);
 }
 
 function initUiColorPreference(){
   const picker = document.getElementById('uiColorPicker');
-  const preview = document.getElementById('uiColorPreview');
   const textPicker = document.getElementById('uiTextColorPicker');
-  const textPreview = document.getElementById('uiTextColorPreview');
   const status = document.getElementById('uiColorStatus');
-  try{
-    const savedTheme = localStorage.getItem(UI_THEME_STORAGE_KEY);
-    const theme = savedTheme ? JSON.parse(savedTheme) : null;
-    const legacyAccent = localStorage.getItem(UI_COLOR_STORAGE_KEY);
-    const accentColor = theme?.accentColor && /^#[0-9a-f]{6}$/i.test(theme.accentColor)
-      ? theme.accentColor
-      : (legacyAccent && /^#[0-9a-f]{6}$/i.test(legacyAccent) ? legacyAccent : picker.value);
-    const textColor = theme?.textColor && /^#[0-9a-f]{6}$/i.test(theme.textColor)
-      ? theme.textColor
-      : textPicker.value;
-    picker.value = accentColor;
-    preview.style.backgroundColor = accentColor;
-    textPicker.value = textColor;
-    textPreview.style.backgroundColor = textColor;
-    if(theme || legacyAccent){
-      applyUiColor(accentColor, textColor);
-      status.textContent = 'Saved interface color restored.';
-    }
-  }catch(error){
-    console.error('Could not restore the saved interface theme:', error);
-    preview.style.backgroundColor = picker.value;
-    textPreview.style.backgroundColor = textPicker.value;
-    status.textContent = 'Could not read the saved interface theme.';
-  }
-
-  picker.addEventListener('input', () => {
-    preview.style.backgroundColor = picker.value;
-    status.textContent = 'Preview only — select OK to save and apply both colors.';
+  const defaults = { accentColor: picker.value, textColor: textPicker.value };
+  const valid = color => /^#[0-9a-f]{6}$/i.test(color || '');
+  const markPreset = () => document.querySelectorAll('[data-tape-accent]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.tapeAccent === picker.value));
   });
-  textPicker.addEventListener('input', () => {
-    textPreview.style.backgroundColor = textPicker.value;
-    status.textContent = 'Preview only — select OK to save and apply both colors.';
-  });
-  document.getElementById('btnApplyUiColor').addEventListener('click', () => {
-    const accentColor = picker.value;
-    const textColor = textPicker.value;
-    if(!/^#[0-9a-f]{6}$/i.test(accentColor) || !/^#[0-9a-f]{6}$/i.test(textColor)){
-      status.textContent = 'Choose valid accent and text colors before applying.';
-      return;
-    }
+  const apply = () => {
+    const isDefault = picker.value === defaults.accentColor && textPicker.value === defaults.textColor;
+    applyUiColor(isDefault ? null : picker.value, textPicker.value);
+    markPreset();
     try{
-      localStorage.setItem(UI_THEME_STORAGE_KEY, JSON.stringify({ accentColor, textColor }));
+      localStorage.removeItem(UI_COLOR_STORAGE_KEY);
+      if(isDefault) localStorage.removeItem(UI_THEME_STORAGE_KEY);
+      else localStorage.setItem(UI_THEME_STORAGE_KEY, JSON.stringify({ accentColor: picker.value, textColor: textPicker.value }));
+      status.textContent = '';
     }catch(error){
       console.error('Could not save the interface theme:', error);
-      status.textContent = 'Could not save these colors. Check browser storage settings.';
-      return;
+      status.textContent = 'Applied, but this browser could not save it.';
     }
-    applyUiColor(accentColor, textColor);
-    status.textContent = 'Interface colors saved.';
+  };
+  try{
+    const theme = JSON.parse(localStorage.getItem(UI_THEME_STORAGE_KEY) || 'null');
+    const accent = theme?.accentColor || localStorage.getItem(UI_COLOR_STORAGE_KEY);
+    if(valid(accent)) picker.value = accent;
+    // The old standard text color follows the new one.
+    if(valid(theme?.textColor) && theme.textColor !== '#1c1846') textPicker.value = theme.textColor;
+    if(valid(accent)) applyUiColor(picker.value, textPicker.value);
+  }catch(error){
+    console.error('Could not restore the saved interface theme:', error);
+  }
+  markPreset();
+  picker.addEventListener('input', apply);
+  textPicker.addEventListener('input', apply);
+  document.querySelectorAll('[data-tape-accent]').forEach(button => button.addEventListener('click', () => {
+    picker.value = button.dataset.tapeAccent;
+    apply();
+  }));
+  document.getElementById('btnResetUiColor').addEventListener('click', () => {
+    picker.value = defaults.accentColor;
+    textPicker.value = defaults.textColor;
+    apply();
   });
 }
 
@@ -2160,11 +2405,11 @@ function setColorMode(mode) {
   activeColorMode = mode;
   if (mode === 'text') {
     btnColorize.classList.add('active'); btnBackground.classList.remove('active'); btnResetColor.classList.remove('active');
-    if (cpHeaderTitle) cpHeaderTitle.textContent = 'Text Color';
+    if (cpHeaderTitle) cpHeaderTitle.textContent = 'All text on this design';
     updateColorUI(currentTextColor);
   } else if (mode === 'bg') {
     btnBackground.classList.add('active'); btnColorize.classList.remove('active'); btnResetColor.classList.remove('active');
-    if (cpHeaderTitle) cpHeaderTitle.textContent = 'Background';
+    if (cpHeaderTitle) cpHeaderTitle.textContent = 'This side of the design';
     updateColorUI(currentState().bgColor || '#F4F0E6');
   }
 }
@@ -2176,19 +2421,11 @@ function resetColorsToDefault() {
   PIECES.forEach(p => { state[p.id].bgColor = p.bg || '#F4F0E6'; });
   updateBgSwatchIndicator(currentState().bgColor || '#E9E3D5');
   currentTextColor = '#000000';
-  const jc = state['jcard'];
-  if (jc) {
-    jc.layers.forEach(l => {
-      if (l.type === 'text') {
-        if (l.role === 'artistName') l.color = '#555555';
-        else if (l.text === 'side a / side b' || l.text === 'SIDE A') l.color = '#8A8578';
-        else l.color = currentTextColor;
-      } else if (l.type === 'line') { l.fill = '#B4436C'; }
-    });
-  }
-  const jcBack = state['jcard-back'];
-  if (jcBack) jcBack.layers.forEach(l => { if (l.type === 'text') l.color = currentTextColor; });
-  ['label-a','label-b'].forEach(pid => { if(state[pid]) state[pid].layers.forEach(l => { if(l.type==='text') l.color='#1C1A16'; }); });
+  PIECES.forEach(p => state[p.id].layers.forEach(l => {
+    const original = window.defaultLayerTemplates[p.id].find(item => item.role && item.role === l.role);
+    if(l.type === 'text' || l.type === 'wraptext') l.color = original?.color || currentTextColor;
+    else if(original?.fill){ l.fill = original.fill; delete l.stroke; }
+  }));
   syncTracksToCanvas();
   updateColorUI(activeColorMode==='text' ? currentTextColor : (currentState().bgColor||'#F4F0E6'));
   render();
@@ -2226,7 +2463,7 @@ function applySelectedColor(hex) {
   updateColorUI(hex);
   if (activeColorMode === 'text') {
     currentTextColor = hex;
-    PIECES.forEach(p => { state[p.id].layers.forEach(l => { if(l.type==='text') l.color=hex; }); });
+    PIECES.forEach(p => { state[p.id].layers.forEach(l => { if(l.type==='text' || l.type==='wraptext') l.color=hex; }); });
     syncTracksToCanvas(); render();
   } else if (activeColorMode === 'bg') {
     currentState().bgColor = hex;
@@ -2279,7 +2516,7 @@ const gridSpacingInput = document.getElementById('gridSpacingInput');
 function updateLayoutControls(){
   if(gridSpacingInput) gridSpacingInput.value = gridSpacingMm;
   const gridSpacingLabel = document.getElementById('gridSpacingLabel');
-  if(gridSpacingLabel) gridSpacingLabel.textContent = `${gridSpacingMm} mm grid`;
+  if(gridSpacingLabel) gridSpacingLabel.textContent = `${gridSpacingMm} mm`;
   btnToggleFold.classList.toggle('active', showGuides);
   btnToggleCut.classList.toggle('active', showCutLines);
   if(btnToggleGrid) btnToggleGrid.classList.toggle('active', showGrid);
@@ -2358,7 +2595,8 @@ document.querySelectorAll('.lo-btn[data-piece]').forEach(btn => {
 
 // ── Action Bar ────────────────────────────────────────────────────────────────
 document.getElementById('btnResetDesign').addEventListener('click', async () => {
-  if(!confirm('Are you sure you want to reset your design? All saved progress will be lost.')) return;
+  if(!confirm('Start a new design? The one you have open will be cleared. Designs on your shelf and your fonts are kept.')) return;
+  window.stopAutosave();
   try{
     await projectStorage.clear();
     location.reload();
@@ -2370,9 +2608,12 @@ document.getElementById('btnResetDesign').addEventListener('click', async () => 
 
 // ── Wide Buttons ──────────────────────────────────────────────────────────────
 document.getElementById('btnLyricSearch').addEventListener('click', () => {
-  const allTracks = [...tracksA.map(t=>t.name), ...tracksB.map(t=>t.name)].join('%20');
-  if(allTracks) window.open(`https://genius.com/search?q=${allTracks}`, '_blank');
-  else alert('Please add some tracks first to search lyrics.');
+  const names = [...tracksA, ...tracksB].map(track => track.name.trim()).filter(Boolean);
+  if(!names.length){ notify('Add some songs first, then search for lyrics.'); return; }
+  navigator.clipboard?.writeText(names.join('\n')).catch(error => console.error('Could not copy the track list:', error));
+  // Every title at once matches nothing, so search the artist and paste individual titles.
+  const query = document.getElementById('artistNameInput').value.trim() || names[0];
+  window.open(`https://genius.com/search?q=${encodeURIComponent(query)}`, '_blank');
 });
 
 document.getElementById('btnDiscogs').addEventListener('click', () => {
@@ -2380,7 +2621,7 @@ document.getElementById('btnDiscogs').addEventListener('click', () => {
   const artist = document.getElementById('artistNameInput').value;
   const query = encodeURIComponent(`${artist} ${album}`.trim());
   if(query) window.open(`https://www.discogs.com/search/?q=${query}&type=release`, '_blank');
-  else alert('Please enter an Artist and Album Name to search Discogs.');
+  else notify('Enter an artist or album name first.');
 });
 
 // ── applyCase (used by export.js) ─────────────────────────────────────────────
@@ -2424,17 +2665,7 @@ window.applyCase = function(str, c){
 
   // Double-click to reset to default
   resizer.addEventListener('dblclick', () => {
-    editor.style.width = '500px';
+    editor.style.width = '';
   });
 
-  // Wide toggle button
-  const btnToggle = document.getElementById('btnTogglePanelWidth');
-  if (btnToggle) {
-    let isWide = false;
-    btnToggle.addEventListener('click', () => {
-      isWide = !isWide;
-      editor.style.width = isWide ? '720px' : '500px';
-      btnToggle.title = isWide ? 'Collapse panel' : 'Toggle panel width (Standard / Wide)';
-    });
-  }
 })();

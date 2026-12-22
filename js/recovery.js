@@ -34,7 +34,7 @@ function restoreDeletedItems(items){
 
 function restoreMissingGeneratedText(){
   pushHistory();
-  const piece = currentState();
+  const piece = currentState(), before = piece.layers.length;
   // Recover archived formatting first; older projects only have deletion markers.
   restoreDeletedItems(deletedProjectItems().filter(item => item.pieceId === currentPieceId &&
     item.kind === 'layer' && ['text', 'wraptext'].includes(item.entry.layer.type)));
@@ -46,6 +46,8 @@ function restoreMissingGeneratedText(){
   }
   syncTracksToCanvas();
   render();
+  const added = currentState().layers.length - before;
+  notify(added > 0 ? `${added} item${added === 1 ? '' : 's'} restored` : 'Nothing is missing on this piece.', added > 0 ? { label: 'Undo', run: undo } : undefined);
 }
 
 let deletedItemsSignature = '';

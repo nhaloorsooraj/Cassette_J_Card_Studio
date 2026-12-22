@@ -33,7 +33,7 @@ const projectStorage = (() => {
     const images = new Map();
     const assets = [];
     const json = JSON.stringify(snapshot, (_key, value) => {
-      if(typeof value !== 'string' || !/^data:image\/[^,]+;base64,/.test(value)) return value;
+      if(typeof value !== 'string' || !/^data:(?:image|font)\/[^,]+;base64,/.test(value)) return value;
       if(!images.has(value)){
         const comma = value.indexOf(',');
         const bytes = atob(value.slice(comma + 1));
@@ -106,5 +106,11 @@ const projectStorage = (() => {
     });
   }
 
-  return { save, load, clear, pack, unpack };
+  // Extra records beside the open design: the font library and saved designs.
+  const read = key => transact('readonly', store => store.get(key));
+  const write = (key, value) => enqueue(() => transact('readwrite', store => store.put(value, key)));
+  const remove = key => enqueue(() => transact('readwrite', store => store.delete(key)));
+  const readAll = prefix => transact('readonly', store => store.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff')));
+
+  return { save, load, clear, pack, unpack, read, write, remove, readAll };
 })();

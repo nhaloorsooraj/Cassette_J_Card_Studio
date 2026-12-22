@@ -1,142 +1,114 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="robots" content="noindex, nofollow">
-<!--<script src="js/seo.js" defer></script> -->
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta charset="UTF-8">
-  <meta name="google-site-verification" content="9-_ti8RjNl23G8RUbz-VluPFjKWnhud5XPrvyrvFwmM" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>J-Card Maker — Cassette Artwork Studio</title>
+<title>J-Card Studio: cassette covers and labels</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -7 40 40'%3E%3Cpath fill='%23111111' fill-rule='evenodd' d='M7 0h26a7 7 0 0 1 7 7v12a7 7 0 0 1-7 7H7a7 7 0 0 1-7-7V7a7 7 0 0 1 7-7zm5 7.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm16 0a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Inter:wght@400;500;600;700&family=Archivo+Expanded:wght@600;700;800&family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=20261008-print-7">
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,400;0,500;0,700;1,400;1,700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Inter:wght@400;500;600;700&family=Archivo:wdth,wght@125,400..800&family=Noto+Sans+Malayalam:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css?v=20261223-care-4">
 </head>
 <body>
+<div class="backdrop" aria-hidden="true"><canvas id="backdropPhoto" width="48" height="48"></canvas></div>
+
+<dialog class="welcome" id="welcome" aria-labelledby="welcomeTitle">
+  <div class="shelf" id="welcomeTapes"></div>
+  <div class="welcome-words">
+    <h1 id="welcomeTitle">Make the cover for your mixtape</h1>
+    <p>Take a tape off the shelf to start with its style, or start with a plain card. You get the J-card and both labels, printed at true size. Your designs stay in this browser.</p>
+    <div class="welcome-actions"><button type="button" class="action-btn primary" id="welcomeStart">Start with a plain card</button><button type="button" class="text-btn" id="welcomeTour">Show me around</button></div>
+  </div>
+</dialog>
 
 <header class="app-header">
-  <div class="brand-mark" aria-hidden="true">J</div>
-  <div class="app-brand">
-    <span class="app-eyebrow">CASSETTE ARTWORK STUDIO</span>
-    <strong>J-Card Maker</strong>
-  </div>
+  <svg class="app-mark" viewBox="0 0 40 26" aria-hidden="true"><path fill-rule="evenodd" d="M7 0h26a7 7 0 0 1 7 7v12a7 7 0 0 1-7 7H7a7 7 0 0 1-7-7V7a7 7 0 0 1 7-7zm5 7.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm16 0a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
   <div class="project-heading">
-    <span>NOW EDITING</span>
     <strong id="projectHeaderTitle">Album Title</strong>
+    <span id="projectSaveStatus" aria-live="polite">Changes save automatically</span>
   </div>
-  <span class="project-status" id="projectSaveStatus" aria-live="polite">Local project</span>
+  <div class="app-actions">
+    <button class="bar-btn" id="preview3dBtn">View in 3D</button>
+    <button class="bar-btn filled" id="exportBtn">Print</button>
+    <details class="deleted-items-menu overflow-menu">
+      <summary class="icon-button" aria-label="Menu" title="Menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v2.2H3zM3 14.8h18V17H3z"/></svg></summary>
+      <div class="deleted-items-panel">
+        <button type="button" id="btnDesigns">My designs</button>
+        <button type="button" id="btnOpenProject">Open a file</button>
+        <button type="button" id="btnSave">Save a file</button>
+        <button type="button" id="btnSaveAs">Save a file as…</button>
+        <button type="button" id="btnSavePicture">Save this piece as a picture</button>
+        <hr>
+        <button type="button" id="btnTheme">Background color</button>
+        <button type="button" id="btnToggleDarkMode" aria-pressed="false">Dark mode</button>
+        <button type="button" id="btnWelcome">Welcome screen</button>
+        <button type="button" id="btnTutorial" aria-haspopup="dialog">Tutorial</button>
+        <button type="button" id="btnShortcuts">Keyboard shortcuts</button>
+        <hr>
+        <button type="button" class="danger" id="btnResetDesign">New design</button>
+      </div>
+    </details>
+    <input type="file" id="projectFileInput" accept=".jcard,.json" hidden>
+  </div>
 </header>
 
 <div class="app-layout">
   <!-- Top/Left: Canvas Area -->
   <div class="canvas-section">
-    <div class="canvas-toolbar">
-      <div class="canvas-toolbar-actions">
-        <button type="button" class="tool-btn" id="btnUndo" title="Undo (Ctrl+Z / ⌘Z)" disabled>↶ Undo</button>
-        <button type="button" class="tool-btn" id="btnRedo" title="Redo (Ctrl+Y / Ctrl+Shift+Z / ⌘Shift+Z)" disabled>↷ Redo</button>
-        <details class="deleted-items-menu" id="deletedItemsMenu">
-          <summary class="tool-btn">Deleted items</summary>
-          <div class="deleted-items-panel">
-            <strong>Recover deleted items</strong>
-            <div id="deletedItemsList"></div>
-            <button type="button" class="action-btn" id="btnRestoreAllDeleted">Restore all deleted items</button>
-            <button type="button" class="action-btn" id="btnRestoreGenerated">Restore missing labels &amp; tracks on this piece</button>
-          </div>
-        </details>
-      <button class="tool-btn" id="btnLayout">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
-        Layout
-      </button>
-        <button class="tool-btn" id="btnColorControls">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a10 10 0 0 0-10 10"></path></svg>
-          Color
-        </button>
-        <button class="tool-btn" id="btnToggleDarkMode" type="button" aria-pressed="false">Dark mode</button>
-        <button class="tool-btn" id="btnTutorial" type="button" aria-haspopup="dialog">Tutorial</button>
-        <div class="canvas-zoom-controls" role="group" aria-label="Canvas zoom controls">
-          <button class="tool-btn" id="btnZoomOut" type="button" aria-label="Zoom out">−</button>
-          <input id="canvasZoom" type="range" min="50" max="200" step="10" value="100" aria-label="Canvas zoom">
-          <button class="tool-btn" id="btnZoomIn" type="button" aria-label="Zoom in">+</button>
-          <button class="tool-btn" id="btnZoomReset" type="button">100%</button>
-        </div>
-      </div>
-    </div>
+    <div class="piece-strip" id="pieceTabs" role="group" aria-label="Pieces"></div>
 
     <!-- Layout Popup -->
     <div class="popup-panel" id="layoutPopup">
-      <div class="popup-header">
-        <div class="layout-slider-wrap">
-          <strong>Canvas guides</strong>
-          <button class="icon-btn" id="btnGridSpacingDown" type="button" aria-label="Decrease grid spacing">-</button>
-          <input type="range" id="gridSpacingInput" min="1" max="8" value="4">
-          <button class="icon-btn" id="btnGridSpacingUp" type="button" aria-label="Increase grid spacing">+</button>
-          <span id="gridSpacingLabel">4 mm grid</span>
-        </div>
-        <button class="close-btn" id="closeLayoutBtn">✕</button>
-      </div>
-      <div class="popup-desc">Toggle canvas guides, cut edges, and a measurement grid. Printed piece sizes remain standard.</div>
-      
-      <div class="layout-options">
-        <div class="lo-col">
-          <button class="lo-btn" type="button" data-piece="jcard">J-Card Front</button>
-          <button class="lo-btn" type="button" data-piece="jcard-back">J-Card Back</button>
-        </div>
-        <div class="lo-col">
-          <button class="lo-btn" type="button" data-piece="label-a">Label A</button>
-          <button class="lo-btn" type="button" data-piece="label-b">Label B</button>
-        </div>
-      </div>
-      
+      <div class="popup-header"><strong>Guides</strong><button type="button" class="close-btn" id="closeLayoutBtn" aria-label="Close guides">✕</button></div>
+      <p class="popup-desc">Help lines for placing things. They are never printed.</p>
       <div class="layout-footer">
-        <div class="toggle-group">
-          <button class="tg-btn active" type="button" data-unit="in">in</button>
-          <button class="tg-btn" type="button" data-unit="mm">mm</button>
-        </div>
-        <button class="lo-btn active" id="btnToggleFold">Fold lines</button>
-        <button class="lo-btn active" id="btnToggleCut">Cut lines</button>
+        <button type="button" class="lo-btn active" id="btnToggleFold">Fold lines</button>
+        <button type="button" class="lo-btn active" id="btnToggleCut">Cut lines</button>
+        <button class="lo-btn active" id="btnCenterAlignment" type="button" aria-pressed="true">Center alignment</button>
         <button class="lo-btn" id="btnToggleGrid" type="button">Grid</button>
         <button class="lo-btn" id="btnSnapToGrid" type="button" aria-pressed="false">Snap to grid</button>
-        <button class="lo-btn active" id="btnCenterAlignment" type="button" aria-pressed="true">Center alignment</button>
-        <span id="pieceDimensions" class="layout-dimensions"></span>
       </div>
+      <div class="popup-row"><span>Grid size</span><div class="layout-slider-wrap">
+        <button class="icon-btn" id="btnGridSpacingDown" type="button" aria-label="Decrease grid spacing">−</button>
+        <input type="range" id="gridSpacingInput" min="1" max="8" value="4" aria-label="Grid size">
+        <button class="icon-btn" id="btnGridSpacingUp" type="button" aria-label="Increase grid spacing">+</button>
+        <span id="gridSpacingLabel">4 mm</span>
+      </div></div>
+      <div class="popup-row"><span>Size of this piece <span id="pieceDimensions" class="layout-dimensions"></span></span><div class="toggle-group" role="group" aria-label="Units">
+        <button class="tg-btn active" type="button" data-unit="in">in</button>
+        <button class="tg-btn" type="button" data-unit="mm">mm</button>
+      </div></div>
     </div>
 
     <!-- Color Controls Popup -->
     <div class="popup-panel" id="colorPopup">
+      <div class="popup-header"><strong>Artwork colors</strong><button type="button" class="close-btn" id="closeColorBodyBtn" aria-label="Close colors">✕</button></div>
       <div class="color-top-bar">
-        <button class="ct-btn active" id="btnColorize">
-          Text Color
-        </button>
-        <button class="ct-btn" id="btnBackground">
-          Background
-        </button>
-        <button class="ct-btn" id="btnResetColor">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
-          Reset
-        </button>
+        <button type="button" class="ct-btn active" id="btnColorize">Text</button>
+        <button type="button" class="ct-btn" id="btnBackground">Card</button>
+        <button type="button" class="ct-btn" id="btnResetColor">Reset both</button>
       </div>
       <div class="color-picker-body">
-        <div class="cp-header">
-          <span id="cpHeaderTitle">Text Color</span>
-          <button class="close-btn-small" id="closeColorBodyBtn">✕</button>
-        </div>
+        <div class="cp-header"><span id="cpHeaderTitle">All text on this design</span></div>
         <div class="swatches-grid">
-          <button class="swatch" data-color="#ffffff" style="background:#ffffff;"></button>
-          <button class="swatch" data-color="#d1d5db" style="background:#d1d5db;"></button>
-          <button class="swatch" data-color="#6b7280" style="background:#6b7280;"></button>
-          <button class="swatch" data-color="#000000" style="background:#000000;"></button>
-          <button class="swatch" data-color="#ef4444" style="background:#ef4444;"></button>
-          <button class="swatch" data-color="#f97316" style="background:#f97316;"></button>
-          <button class="swatch" data-color="#eab308" style="background:#eab308;"></button>
-          <button class="swatch" data-color="#78350f" style="background:#78350f;"></button>
-          <button class="swatch" data-color="#22c55e" style="background:#22c55e;"></button>
-          <button class="swatch" data-color="#0d9488" style="background:#0d9488;"></button>
-          <button class="swatch" data-color="#2563eb" style="background:#2563eb;"></button>
-          <button class="swatch" data-color="#7c3aed" style="background:#7c3aed;"></button>
-          <button class="swatch" data-color="#db2777" style="background:#db2777;"></button>
-          <button class="swatch" data-color="#fef3c7" style="background:#fef3c7;"></button>
-          <button class="swatch" data-color="#1e293b" style="background:#1e293b;"></button>
-          <button class="swatch" data-color="#831843" style="background:#831843;"></button>
+          <button type="button" class="swatch" aria-label="#ffffff" data-color="#ffffff" style="background:#ffffff;"></button>
+          <button type="button" class="swatch" aria-label="#d1d5db" data-color="#d1d5db" style="background:#d1d5db;"></button>
+          <button type="button" class="swatch" aria-label="#6b7280" data-color="#6b7280" style="background:#6b7280;"></button>
+          <button type="button" class="swatch" aria-label="#000000" data-color="#000000" style="background:#000000;"></button>
+          <button type="button" class="swatch" aria-label="#ef4444" data-color="#ef4444" style="background:#ef4444;"></button>
+          <button type="button" class="swatch" aria-label="#f97316" data-color="#f97316" style="background:#f97316;"></button>
+          <button type="button" class="swatch" aria-label="#eab308" data-color="#eab308" style="background:#eab308;"></button>
+          <button type="button" class="swatch" aria-label="#78350f" data-color="#78350f" style="background:#78350f;"></button>
+          <button type="button" class="swatch" aria-label="#22c55e" data-color="#22c55e" style="background:#22c55e;"></button>
+          <button type="button" class="swatch" aria-label="#0d9488" data-color="#0d9488" style="background:#0d9488;"></button>
+          <button type="button" class="swatch" aria-label="#2563eb" data-color="#2563eb" style="background:#2563eb;"></button>
+          <button type="button" class="swatch" aria-label="#7c3aed" data-color="#7c3aed" style="background:#7c3aed;"></button>
+          <button type="button" class="swatch" aria-label="#db2777" data-color="#db2777" style="background:#db2777;"></button>
+          <button type="button" class="swatch" aria-label="#fef3c7" data-color="#fef3c7" style="background:#fef3c7;"></button>
+          <button type="button" class="swatch" aria-label="#1e293b" data-color="#1e293b" style="background:#1e293b;"></button>
+          <button type="button" class="swatch" aria-label="#831843" data-color="#831843" style="background:#831843;"></button>
         </div>
         <div class="custom-color-area">
           <div class="custom-color-row">
@@ -151,26 +123,6 @@
             <input type="color" id="nativeColorPicker" value="#1c1a16" style="position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none;">
           </div>
         </div>
-        <section class="ui-color-settings" aria-labelledby="uiColorHeading">
-          <div>
-            <strong id="uiColorHeading">Interface colors</strong>
-            <span>Set the accent and text colors used across the editor.</span>
-          </div>
-          <div class="ui-color-picker-list">
-            <label class="ui-color-picker-row" for="uiColorPicker">
-              <span>Accent</span>
-              <input type="color" id="uiColorPicker" value="#276c68" aria-label="Choose interface accent color">
-              <span id="uiColorPreview" aria-hidden="true"></span>
-            </label>
-            <label class="ui-color-picker-row" for="uiTextColorPicker">
-              <span>Text</span>
-              <input type="color" id="uiTextColorPicker" value="#203335" aria-label="Choose interface text color">
-              <span id="uiTextColorPreview" aria-hidden="true"></span>
-            </label>
-          </div>
-          <button type="button" class="action-btn primary ui-color-apply" id="btnApplyUiColor">OK</button>
-          <span id="uiColorStatus" role="status" aria-live="polite"></span>
-        </section>
       </div>
     </div>
 
@@ -178,20 +130,6 @@
       <div class="canvas-wrap" id="canvasWrap">
         <canvas id="designCanvas"></canvas>
       </div>
-    </div>
-
-    <div class="action-bar">
-      <button class="action-btn" id="btnOpenProject">Open project</button>
-      <input type="file" id="projectFileInput" accept=".jcard,.json" hidden>
-      <button class="action-btn" id="btnSave">Save project</button>
-      <button class="action-btn" id="btnSaveAs">Save as…</button>
-      <button class="action-btn" id="btnPrintPreview" type="button">Print Preview</button>
-      <button class="action-btn" id="preview3dBtn">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
-        3D
-      </button>
-      <button class="action-btn" id="btnResetDesign">Reset</button>
-      <button class="action-btn primary" id="exportBtn">Export</button>
     </div>
   </div>
 
@@ -202,45 +140,157 @@
 
   <!-- Bottom/Right: Editor Panel -->
   <div class="editor-section" id="editorSection">
+    <button type="button" class="sheet-handle" id="sheetHandle" aria-label="Resize the tools panel"></button>
     <div class="editor-top-bar">
-      <div class="sub-tabs" id="pieceTabs">
-        <!-- Tabs generated dynamically via JS -->
-      </div>
-      <div class="editor-top-actions">
-        <button class="tab-icon-btn" id="btnTogglePanelWidth" title="Toggle panel width (Standard / Wide)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-        </button>
-      </div>
+      <h2 id="panelTitle">Songs</h2>
+      <button type="button" class="close-btn" id="btnClosePanel" aria-label="Close this panel">×</button>
     </div>
 
-    <!-- ===== SINGLE SCROLL CONTAINER ===== -->
     <div class="scroll-editor" id="scrollEditor">
 
     <!-- ===== EDIT TEXT SECTION ===== -->
-    <div class="scroll-section" id="section-edit-text">
-      <div class="scroll-section-header">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-        Project &amp; Tracklist
-        <button type="button" class="action-btn primary add-text-project-btn" id="btnAddTextLayer">+ Add Text</button>
+    <div class="scroll-section tab-panel active" data-panel="tracks" id="section-edit-text">
+      <div class="form-grid project-details-card" id="projectDetails">
+        <div class="field">
+          <label for="albumNameInput">Album</label>
+          <input type="text" id="albumNameInput" value="Album Title">
+        </div>
+        <div class="field">
+          <label for="artistNameInput">Artist</label>
+          <input type="text" id="artistNameInput" value="Artist Name">
+        </div>
       </div>
 
-      <!-- Typography -->
+      <div class="tracklists" id="trackListsPanel">
+        <div class="track-tools">
+          <button type="button" class="action-btn" id="btnPasteTracks">Paste a list</button>
+          <button type="button" class="action-btn" id="btnBalanceSides">Balance sides</button>
+          <label>Tape <select id="tapeLength"><option value="46">C-46</option><option value="60">C-60</option><option value="74">C-74</option><option value="90">C-90</option><option value="100">C-100</option><option value="120">C-120</option></select></label>
+        </div>
+        <!-- SIDE A -->
+        <div class="tracklist" id="sideA">
+          <div class="tl-header">
+            <h4>Side A</h4>
+            <button type="button" class="select-track-group" id="btnSelectTracksA" title="Select this side’s heading and all songs to move together">Select on card</button>
+            <span class="total-time" id="totalA">0:00</span>
+          </div>
+          <div class="tape-meter-row"><span class="tape-meter" id="meterA"><i></i></span><span id="meterTextA"></span></div>
+          <div class="tape-warning" id="tapeWarningA" role="status" hidden></div>
+          <div class="tl-tracks" id="tracksA">
+            <!-- tracks generated here -->
+          </div>
+          <div class="tl-add">
+            <input type="text" placeholder="Add a track" class="name-input" id="addNameA">
+            <input type="text" placeholder="MM:SS" class="time-input" id="addTimeA">
+            <button id="btnAddA">+</button>
+          </div>
+        </div>
+
+        <!-- SIDE B -->
+        <div class="tracklist" id="sideB">
+          <div class="tl-header">
+            <h4>Side B</h4>
+            <button type="button" class="select-track-group" id="btnSelectTracksB" title="Select this side’s heading and all songs to move together">Select on card</button>
+            <span class="total-time" id="totalB">0:00</span>
+          </div>
+          <div class="tape-meter-row"><span class="tape-meter" id="meterB"><i></i></span><span id="meterTextB"></span></div>
+          <div class="tape-warning" id="tapeWarningB" role="status" hidden></div>
+          <div class="tl-tracks" id="tracksB">
+            <!-- tracks generated here -->
+          </div>
+          <div class="tl-add">
+            <input type="text" placeholder="Add a track" class="name-input" id="addNameB">
+            <input type="text" placeholder="MM:SS" class="time-input" id="addTimeB">
+            <button id="btnAddB">+</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Track List Settings -->
+      <details class="fold" id="trackSettingsCard"><summary>What shows on the card</summary>
+        <div class="tls-checkboxes">
+          <label class="checkbox-label"><input type="checkbox" id="chkShowArtist" checked> Artist</label>
+          <label class="checkbox-label"><input type="checkbox" id="chkShowTrackNum" checked> Track numbers</label>
+          <label class="checkbox-label"><input type="checkbox" id="chkShowDuration" checked> Durations</label>
+          <label class="checkbox-label"><input type="checkbox" id="chkShowBullet" checked> Bullets on labels</label>
+        </div>
+        <div class="tls-side-row">
+          <label for="sideLabel">Side heading</label>
+          <input type="text" class="tls-side-input" value="Side" id="sideLabel">
+        </div>
+        <div class="tls-checkboxes">
+          <label class="checkbox-label"><input type="checkbox" id="chkHideTracklist"> Hide track list</label>
+          <label class="checkbox-label"><input type="checkbox" id="chkShowProductionInfo"> Production info</label>
+        </div>
+      </details>
+
+      <details class="fold"><summary>Lyrics, credits and small print</summary>
+        <div class="field" id="lyricsField">
+          <label for="lyricsBlockText">Lyrics / notes</label>
+          <textarea id="lyricsBlockText" rows="4" placeholder="Type or paste here. The text appears on the flap of J-Card Back."></textarea>
+        </div>
+        <div class="field" id="productionInfoField">
+          <label for="productionInfoText">Production info</label>
+          <textarea id="productionInfoText" rows="3">Produced by: Artist Name
+Recorded at: Studio Name</textarea>
+        </div>
+        <div class="field" id="stereoTextField">
+          <label for="stereoTextInput">Stereo text on labels</label>
+          <input type="text" id="stereoTextInput" value="STEREO">
+        </div>
+        <div class="button-pair">
+          <button class="action-btn" id="btnLyricSearch">Copy tracks &amp; search lyrics</button>
+          <button class="action-btn" id="btnDiscogs">Find on Discogs</button>
+        </div>
+      </details>
+    </div><!-- end section-edit-text -->
+
+    <div class="scroll-section tab-panel" data-panel="style" id="section-style">
+      <div class="section-title"><h3>Styles</h3><button type="button" class="action-btn" id="btnShuffleStyle">Surprise me</button></div>
+      <div class="choice-grid covers" id="styleGrid" role="group" aria-label="Cassette styles"></div>
+      <button type="button" class="text-btn" id="btnAllStyles">Show all 20 styles</button>
+      <div class="section-title"><h3>Colors</h3><button type="button" class="action-btn" id="btnPaletteFromPhoto">Take from photo</button></div>
+      <div class="palette-row">
+        <label><input type="color" data-palette="bg">Card</label>
+        <label><input type="color" data-palette="ink">Text</label>
+        <label><input type="color" data-palette="accent">Main</label>
+        <label><input type="color" data-palette="c2">Second</label>
+        <label><input type="color" data-palette="c3">Third</label>
+      </div>
+      <div data-for="jcard"><div class="section-title"><h3>Cover layout</h3></div>
+      <div class="choice-grid covers" id="coverLayoutGrid" role="group" aria-label="Cover layouts"></div>
+      <div class="section-title"><h3>Spine</h3></div>
+      <div class="choice-grid" id="spineLayoutGrid" role="group" aria-label="Spine layouts"></div></div>
+      <div data-for="jcard-back"><div class="section-title"><h3>Song list layout</h3></div>
+      <div class="choice-grid" id="trackLayoutGrid" role="group" aria-label="Song list layouts"></div></div>
+      <div data-for="label"><div class="section-title"><h3>Label layout</h3></div>
+      <div class="choice-grid" id="labelLayoutGrid" role="group" aria-label="Label layouts"></div></div>
+      <p class="editor-help">Styles change the generated text and artwork. Items you added yourself stay as they are.</p>
+    </div>
+
+    <div class="scroll-section tab-panel" data-panel="text" id="section-text">
+      <button type="button" class="action-btn primary add-text-project-btn" id="btnAddTextLayer"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>Add text</button>
       <section class="font-controls-card typography-studio" id="typographyCard" aria-labelledby="typographyTitle">
         <div class="typography-heading"><h3 id="typographyTitle">Text style</h3><span id="fontEditingTarget" class="typography-target" aria-live="polite">Style for new text</span></div>
         <div class="font-live-preview" id="fontLivePreview" aria-label="Font preview">Your next great mixtape</div>
         <div class="typography-family">
-          <label class="fc-label" for="fontSelect">Font family</label>
+          <label class="fc-label" for="fontSearch">Font</label>
           <div class="font-search-row"><input type="search" id="fontSearch" placeholder="Find a font…" aria-label="Search font families"><button type="button" id="btnClearFontSearch" aria-label="Clear font search">Clear</button></div>
-          <div class="font-select-wrap"><select id="fontSelect" aria-label="Font family">
-            <optgroup label="Included fonts">
-              <option value="sans">Inter</option><option value="mono">JetBrains Mono</option>
+          <div class="font-select-wrap" hidden><select id="fontSelect" aria-label="Font family">
+            <optgroup label="Your font files" id="fileFontOptions"></optgroup>
+            <optgroup label="Included">
+              <option value="ubuntu">Ubuntu</option><option value="sans">Inter</option><option value="mono">JetBrains Mono</option>
               <option value="display">Archivo Expanded</option><option value="malayalam">Noto Sans Malayalam</option>
             </optgroup>
             <optgroup label="On this computer" id="pcFontOptions"></optgroup>
+            <optgroup label="Google Fonts" id="googleFontOptions"></optgroup>
           </select></div>
           <span id="fontSearchStatus" class="editor-help" aria-live="polite"></span>
-          <details class="typography-disclosure"><summary>Add fonts from your computer</summary>
-            <button type="button" class="action-btn" id="btnLoadPCFonts">Load PC fonts</button>
+          <div class="font-list" id="fontList" role="group" aria-label="Fonts"></div>
+          <label class="font-drop" for="fontFileInput"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 4v3h5.5v12h3V7H19V4z"/></svg><span><b>Add your own font</b><small>Choose TTF, OTF or WOFF files, or drop them anywhere</small></span></label>
+          <input type="file" id="fontFileInput" accept=".ttf,.otf,.woff,.woff2" multiple hidden>
+          <details class="typography-disclosure"><summary>More places to get fonts</summary><div class="local-font-entry"><input type="text" id="googleFontName" placeholder="Any Google Fonts name" aria-label="Google Fonts name"><button type="button" class="action-btn" id="btnAddGoogleFont">Add</button></div>
+                      <button type="button" class="action-btn" id="btnLoadPCFonts">Load PC fonts</button>
             <div class="local-font-entry"><input type="text" id="localFontName" placeholder="Installed font family name" aria-label="Installed font name"><button type="button" class="action-btn" id="btnAddPCFont">Add font</button></div>
             <span class="editor-help" id="localFontStatus" aria-live="polite"></span>
           </details>
@@ -263,26 +313,26 @@
             <option value="100">Thin</option><option value="200">Extra light</option><option value="300">Light</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700" selected>Bold</option><option value="800">Extra bold</option><option value="900">Black</option>
           </select></div>
         </div>
-        <div class="font-style-row typography-toggles" role="group" aria-label="Text formatting">
-          <label><input type="checkbox" id="chkItalic"><span><i>I</i> Italic</span></label>
-          <label><input type="checkbox" id="chkAllCaps"><span>AA All caps</span></label>
-          <label><input type="checkbox" id="chkSmallCaps"><span>Small caps</span></label>
-          <label><input type="checkbox" id="chkShadow"><span>Shadow</span></label>
-          <label><input type="checkbox" id="chkOutline"><span>Outline</span></label>
-        </div>
-        <div class="typography-main-controls">
-          <div class="fc-group"><span class="fc-label">Letter spacing</span><div class="type-spacing-options" role="group" aria-label="Letter spacing presets">
-            <button type="button" data-type-spacing="-0.5" aria-pressed="false">Tight</button><button type="button" data-type-spacing="0" aria-pressed="true">Normal</button><button type="button" data-type-spacing="1" aria-pressed="false">Open</button>
-          </div></div>
-          <div class="fc-group"><label class="fc-label" for="fontLineHeight">Line spacing</label><select id="fontLineHeight"><option value="1">Compact</option><option value="1.25" selected>Comfortable</option><option value="1.5">Relaxed</option><option value="2">Spacious</option></select></div>
-        </div>
         <div class="typography-finish-row">
           <div class="font-align-row" role="group" aria-label="Text alignment">
             <button type="button" class="btn-align" id="btnAlignLeft" aria-pressed="false">Left</button><button type="button" class="btn-align" id="btnAlignCenter" aria-pressed="true">Center</button><button type="button" class="btn-align" id="btnAlignRight" aria-pressed="false">Right</button>
           </div>
           <div class="font-color-row"><button class="font-color-swatch" id="fontColorSwatch" title="Choose text color" aria-label="Choose text color"></button><label for="fontColorPicker">Color</label><input type="color" id="fontColorPicker" class="visually-hidden"><button class="fc-reset-btn" id="btnResetFontColor">Reset color</button></div>
         </div>
-        <details class="typography-disclosure"><summary>Exact measurements</summary><div class="typography-main-controls">
+        <details class="typography-disclosure"><summary>Effects, spacing and exact sizes</summary><div class="font-style-row typography-toggles" role="group" aria-label="Text formatting">
+          <label><input type="checkbox" id="chkItalic"><span><i>I</i> Italic</span></label>
+          <label><input type="checkbox" id="chkAllCaps"><span>AA All caps</span></label>
+          <label><input type="checkbox" id="chkSmallCaps"><span>Small caps</span></label>
+          <label><input type="checkbox" id="chkShadow"><span>Shadow</span></label>
+          <label><input type="checkbox" id="chkOutline"><span>Outline</span></label>
+        </div>
+        
+        <div class="typography-main-controls">
+          <div class="fc-group"><span class="fc-label">Letter spacing</span><div class="type-spacing-options" role="group" aria-label="Letter spacing presets">
+            <button type="button" data-type-spacing="-0.5" aria-pressed="false">Tight</button><button type="button" data-type-spacing="0" aria-pressed="true">Normal</button><button type="button" data-type-spacing="1" aria-pressed="false">Open</button>
+          </div></div>
+          <div class="fc-group"><label class="fc-label" for="fontLineHeight">Line spacing</label><select id="fontLineHeight"><option value="1">Compact</option><option value="1.25" selected>Comfortable</option><option value="1.5">Relaxed</option><option value="2">Spacious</option></select></div>
+        </div><div class="typography-main-controls">
           <div class="fc-group"><label class="fc-label" for="fontSizeSlider">Text size (mm)</label><input type="number" id="fontSizeSlider" min="0.5" max="30" step="0.1" value="5"><span class="fc-val" id="fontSizeVal">5.0mm</span></div>
           <div class="fc-group"><label class="fc-label" for="letterSpacingSlider">Letter spacing (px)</label><input type="number" id="letterSpacingSlider" min="-5" max="20" step="0.1" value="0"><span class="fc-val" id="letterSpacingVal">0.0px</span></div>
         </div></details>
@@ -291,217 +341,72 @@
         <span id="defaultFontSaveStatus" class="inline-save-status" aria-live="polite"></span>
       </section>
 
-      <!-- Track List Settings -->
-      <div class="tracklist-settings-card" id="trackSettingsCard">
-        <div class="tls-title">TRACKLIST DISPLAY</div>
+    </div>
+
+    <div class="scroll-section tab-panel" data-panel="label" id="section-label">
+      <div class="check-note good" id="labelStatus" role="status"></div>
+      <div class="form-grid" id="cassetteLabelCard">
+        <div class="field"><label for="lblAlbumInput">Album</label><input type="text" id="lblAlbumInput" placeholder="Album title"></div>
+        <div class="field"><label for="lblArtistInput">Artist</label><input type="text" id="lblArtistInput" placeholder="Artist name"></div>
+        <div class="field"><label for="lblSideInput">Side</label><input type="text" id="lblSideInput" placeholder="Side A"></div>
+        <div class="field"><label for="lblStereoInput">Sound</label><input type="text" id="lblStereoInput" placeholder="Stereo"></div>
+      </div>
+      <div class="field">
+        <label for="lblTracksInput">Songs</label>
+        <textarea id="lblTracksInput" rows="3" placeholder="Songs to show on the label"></textarea>
+        <div class="label-format"><div class="toggle-group" role="group" aria-label="How songs are separated">
+          <button type="button" class="tg-btn" id="btnLblFmtBullet">Dots</button><button type="button" class="tg-btn" id="btnLblFmtSlash">Slashes</button><button type="button" class="tg-btn" id="btnLblFmtLines">One per line</button>
+        </div><button type="button" class="text-btn" id="btnLblSyncTracks">Match my songs</button></div>
+      </div>
+      <details class="fold"><summary>Small print</summary><div class="field"><label for="lblFooterInput">Year, copyright or note</label><input type="text" id="lblFooterInput" placeholder="1986, your music"></div></details>
+      <details class="fold"><summary>Label shape</summary>
         <div class="tls-checkboxes">
-          <label class="checkbox-label"><input type="checkbox" id="chkShowArtist" checked> Show Artist</label>
-          <label class="checkbox-label"><input type="checkbox" id="chkShowTrackNum" checked> Show Track #</label>
-          <label class="checkbox-label"><input type="checkbox" id="chkShowDuration" checked> Show Duration</label>
-          <label class="checkbox-label"><input type="checkbox" id="chkShowBullet" checked> Show Bullet</label>
+          <label class="checkbox-label"><input type="checkbox" id="lblBevelEnabled" checked> Cut corners</label>
+          <label class="checkbox-label"><input type="checkbox" id="lblBevelTop" checked> At the top</label>
+          <label class="checkbox-label"><input type="checkbox" id="lblBevelBottom"> At the bottom</label>
         </div>
-        <div class="tls-side-row">
-          <label class="fc-label">Side:</label>
-          <input type="text" class="tls-side-input" value="Side" id="sideLabel">
-          <button class="tls-side-btn active" id="btnSideA">A</button>
-          <button class="tls-side-btn" id="btnSideB">B</button>
-        </div>
-        <div class="tls-checkboxes" style="margin-top:8px;">
-          <label class="checkbox-label"><input type="checkbox" id="chkHideTracklist"> Hide Tracklist</label>
-          <label class="checkbox-label"><input type="checkbox" id="chkShowProductionInfo"> Show Production Info</label>
-        </div>
-      </div>
+        <div class="field"><label for="lblBevelSize" class="between"><span>Corner size</span><span id="lblBevelSizeValue">6 mm</span></label>
+        <input type="range" id="lblBevelSize" min="0" max="12" step="0.5" value="6"></div>
+      </details>
+    </div>
 
-      <!-- Barcode Generator -->
-      <div class="tracklist-settings-card" id="barcodeCard">
-        <div class="tls-title">BARCODE</div>
-        <div class="field" style="margin-top:8px;">
-          <button class="action-btn primary" style="width:100%" onclick="window.addBarcodeLayer && window.addBarcodeLayer('0000000000000', 'ean13')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right:4px;"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="7" y2="16"/><line x1="11" y1="8" x2="11" y2="16"/><line x1="17" y1="8" x2="17" y2="16"/></svg>
-            Add Barcode to Canvas
-          </button>
-        </div>
-      </div>
-
+    <div class="scroll-section tab-panel" data-panel="layers" id="section-layers">
       <!-- Free Placement -->
       <div class="flex-row toggle-row" id="placementRow">
-        <span><b>Free placement</b> <span class="desc">Drag any block or picture right where it sits</span></span>
+        <span><b>Free placement</b> <span class="desc">Drag items around on the card</span></span>
         <label class="switch"><input type="checkbox" id="freePlacementToggle" checked><span class="track"><span class="thumb"></span></span></label>
       </div>
 
-      <div class="form-grid project-details-card" id="projectDetails">
-        <div class="field">
-          <label>Album Name</label>
-          <input type="text" id="albumNameInput" value="Album Title" oninput="if(window.syncTracksToCanvas) window.syncTracksToCanvas()">
-        </div>
-        <div class="field">
-          <label>Artist Name</label>
-          <input type="text" id="artistNameInput" value="Artist Name" oninput="if(window.syncTracksToCanvas) window.syncTracksToCanvas()">
-        </div>
-      </div>
-
-      <div class="tracklists" id="trackListsPanel">
-        <p class="editor-help">Edit titles and durations below. Add tracks with <kbd>Enter</kbd> or the + button; drag artwork text on the preview to position it.</p>
-        <!-- SIDE A -->
-        <div class="tracklist" id="sideA">
-          <div class="tl-header">
-            <h4>Side A</h4>
-            <button type="button" class="select-track-group" id="btnSelectTracksA" title="Select this side’s heading and all songs to move together">Select whole list</button>
-            <span class="total-time" id="totalA">TOTAL 0:00</span>
+          <div class="layer-stack-panel">
+            <div class="layer-stack-heading">
+              <span class="editor-help">The top item is in front. Drag to reorder.</span>
+            </div>
+            <div class="layer-stack-list" id="layerStack" aria-label="Layer order"></div>
           </div>
-          <div class="tl-tracks" id="tracksA">
-            <!-- tracks generated here -->
-          </div>
-          <div class="tl-add">
-            <input type="text" placeholder="Add custom track(s)" class="name-input" id="addNameA">
-            <input type="text" placeholder="MM:SS" class="time-input" id="addTimeA">
-            <button id="btnAddA">+</button>
-          </div>
-        </div>
-
-        <!-- SIDE B -->
-        <div class="tracklist" id="sideB">
-          <div class="tl-header">
-            <h4>Side B</h4>
-            <button type="button" class="select-track-group" id="btnSelectTracksB" title="Select this side’s heading and all songs to move together">Select whole list</button>
-            <span class="total-time" id="totalB">TOTAL 0:00</span>
-          </div>
-          <div class="tl-tracks" id="tracksB">
-            <!-- tracks generated here -->
-          </div>
-          <div class="tl-add">
-            <input type="text" placeholder="Add custom track(s)" class="name-input" id="addNameB">
-            <input type="text" placeholder="MM:SS" class="time-input" id="addTimeB">
-            <button id="btnAddB">+</button>
-          </div>
-        </div>
-      </div>
-
-      <button class="wide-btn" id="btnLyricSearch">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right:4px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-        Copy Tracks &amp; Open Lyric Search
-      </button>
-
-      <button class="wide-btn outline" id="btnDiscogs">Search liner notes from Discogs.com</button>
-
-      <div class="field" id="lyricsField">
-        <label>Lyrics / Notes (supports Markdown)</label>
-        <textarea id="lyricsBlockText" rows="4" placeholder="### Lyrics&#10;&#10;You can look up and paste your own lyrics in."></textarea>
-      </div>
-
-      <div class="field" id="productionInfoField">
-        <label>Production Info (supports Markdown)</label>
-        <textarea id="productionInfoText" rows="3">Produced by: Artist Name
-Recorded at: Studio Name</textarea>
-      </div>
-
-      <div class="field" id="stereoTextField">
-        <label>Stereo Text</label>
-        <input type="text" id="stereoTextInput" value="STEREO">
-      </div>
-
-      <!-- Cassette Label Text & Layout Controls -->
-      <div class="tracklist-settings-card" id="cassetteLabelCard" style="margin-top:10px;">
-        <div class="tls-title" style="display:flex;justify-content:space-between;align-items:center;">
-          <span>CASSETTE LABEL CONTROLS</span>
-          <div style="display:flex;gap:4px;">
-            <button type="button" class="sub-tab" style="padding:2px 8px;font-size:11px;" id="lblQuickSideA" onclick="window.switchPiece && window.switchPiece('label-a')">Side A</button>
-            <button type="button" class="sub-tab" style="padding:2px 8px;font-size:11px;" id="lblQuickSideB" onclick="window.switchPiece && window.switchPiece('label-b')">Side B</button>
-          </div>
-        </div>
-
-        <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-          <div class="field">
-            <label style="font-size:11px;">Side Indicator</label>
-            <input type="text" id="lblSideInput" value="SIDE A" placeholder="e.g. SIDE A">
-          </div>
-          <div class="field">
-            <label style="font-size:11px;">Format / Sound</label>
-            <input type="text" id="lblStereoInput" value="STEREO" placeholder="e.g. STEREO / YOUR NR">
-          </div>
-        </div>
-
-        <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;">
-          <div class="field">
-            <label style="font-size:11px;">Artist (Top)</label>
-            <input type="text" id="lblArtistInput" value="Bonnie Tyler" placeholder="Artist Name">
-          </div>
-          <div class="field">
-            <label style="font-size:11px;">Album (Bottom)</label>
-            <input type="text" id="lblAlbumInput" value="Secret Dreams and Forbidden Fire" placeholder="Album Title">
-          </div>
-        </div>
-
-        <div class="field" style="margin-top:8px;">
-          <label style="font-size:11px;">Label edge cut</label>
-          <label class="checkbox-label"><input type="checkbox" id="lblBevelEnabled" checked> Cut / bevel corners</label>
-          <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
-            <label class="checkbox-label"><input type="checkbox" id="lblBevelTop" checked> Top bevel</label>
-            <label class="checkbox-label"><input type="checkbox" id="lblBevelBottom"> Bottom bevel</label>
-          </div>
-          <label for="lblBevelSize" style="font-size:10px;display:flex;justify-content:space-between;margin-top:6px;">
-            <span>Bevel size</span><span id="lblBevelSizeValue">6 mm</span>
-          </label>
-          <input type="range" id="lblBevelSize" min="0" max="12" step="0.5" value="6" style="width:100%;">
-        </div>
-
-        <div class="field">
-          <label style="font-size:11px;display:flex;justify-content:space-between;">
-            <span>Label Tracklist Text (Editable)</span>
-            <span style="font-size:10px;color:var(--text-muted);">Syncs live with canvas</span>
-          </label>
-          <textarea id="lblTracksInput" rows="3" style="width:100%;font-size:12px;font-family:var(--font-sans);padding:6px;border:1px solid var(--border);border-radius:6px;resize:vertical;" placeholder="Tracklist appearing on the cassette label..."></textarea>
-        </div>
-
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-          <span style="font-size:11px;color:var(--text-muted);font-weight:600;">Format:</span>
-          <button type="button" class="sub-tab" id="btnLblFmtBullet" style="padding:3px 7px;font-size:11px;">• Bullet</button>
-          <button type="button" class="sub-tab" id="btnLblFmtSlash" style="padding:3px 7px;font-size:11px;">/ Slash</button>
-          <button type="button" class="sub-tab" id="btnLblFmtLines" style="padding:3px 7px;font-size:11px;">↵ Multiline</button>
-          <button type="button" class="sub-tab" id="btnLblSyncTracks" style="padding:3px 8px;font-size:11px;margin-left:auto;color:var(--primary);border-color:var(--primary);">↻ Reset from Tracklist</button>
-        </div>
-
-        <div class="field">
-          <label style="font-size:11px;">Footer / Copyright / Year</label>
-          <input type="text" id="lblFooterInput" value="1986 • Your Music" placeholder="e.g. 1986 • Your Music">
-        </div>
-
-        <button type="button" class="action-btn" style="width:100%;font-size:12px;padding:6px;" onclick="window.addNewTextLayer && window.addNewTextLayer()">
-          + Add Extra Text to Label
-        </button>
-      </div>
-    </div><!-- end section-edit-text -->
-
-    <div class="scroll-section-divider"></div>
+      <details class="fold deleted-fold" id="deletedItemsMenu"><summary>Deleted items</summary>
+        <div id="deletedItemsList"></div>
+            <button type="button" class="action-btn" id="btnRestoreAllDeleted">Restore all deleted items</button>
+            <button type="button" class="action-btn" id="btnRestoreGenerated">Restore missing labels &amp; tracks on this piece</button>
+      </details>
+    </div>
 
     <!-- ===== COVER ART SECTION ===== -->
-    <div class="scroll-section" id="section-cover-art">
-      <div class="scroll-section-header">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        Cover Art
-      </div>
+    <div class="scroll-section tab-panel" data-panel="artwork" id="section-cover-art">
       <div class="cover-art-panel">
         <div class="ca-header">
-          <span class="ca-title">Select Artwork</span>
-          <span class="ca-breadcrumb">› Your Uploads (<span id="uploadCount">0</span>)</span>
+          <span class="ca-title">Your photos</span>
+          <span class="ca-breadcrumb">Uploads: <span id="uploadCount">0</span></span>
         </div>
 
         <div class="ca-upload-area" id="caUploadArea">
           <input type="file" id="artworkUpload" accept="image/*" multiple style="display:none;">
           <div class="ca-drop-zone" id="caDropZone">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <p>Drop image here or <label for="artworkUpload" style="color:#3b82f6;cursor:pointer;">browse</label></p>
+            <p>Drop an image here or <label for="artworkUpload">browse</label></p>
           </div>
           <div class="ca-thumbs" id="caThumbs"></div>
-          <p class="editor-help">Click artwork to set it as the cover, or add it as a separate movable layer.</p>
-          <button type="button" class="action-btn" id="btnAddSelectedImage" style="width:100%;" disabled>+ Add Selected as Image Layer</button>
-          <div class="layer-stack-panel">
-            <div class="layer-stack-heading">
-              <span class="ca-title">Layer Order</span>
-              <span class="editor-help">Top is front · drag to reorder</span>
-            </div>
-            <div class="layer-stack-list" id="layerStack" aria-label="Layer order"></div>
-          </div>
+          <p class="editor-help">Pick a photo to use it as the cover, or add it as a separate layer.</p>
+          <button type="button" class="action-btn" id="btnAddSelectedImage" style="width:100%;" disabled>+ Add as a separate layer</button>
         </div>
 
         <div class="ca-controls">
@@ -509,10 +414,13 @@ Recorded at: Studio Name</textarea>
             <label class="fc-label">Zoom</label>
             <input type="range" id="artZoom" min="0.1" max="3" step="0.01" value="1">
             <span class="fc-val" id="artZoomVal">1.0x</span>
-            <span class="fc-label" style="margin-left:12px;">Sizing</span>
+          </div>
+          <div class="ca-control-row">
+            <span class="fc-label">Size</span>
             <div class="sizing-toggle">
               <button class="sizing-btn" id="btnArtFit">Fit</button>
               <button class="sizing-btn active" id="btnArtFill">Fill</button>
+              <button class="sizing-btn" id="btnArtWrap">Whole card</button>
             </div>
           </div>
           <div class="ca-control-row">
@@ -540,14 +448,14 @@ Recorded at: Studio Name</textarea>
             <button type="button" class="image-flip-btn" id="btnFlipHorizontal" aria-pressed="false"><span aria-hidden="true">↔</span><span>Horizontal</span></button>
             <button type="button" class="image-flip-btn" id="btnFlipVertical" aria-pressed="false"><span aria-hidden="true">↕</span><span>Vertical</span></button>
           </div>
-          <div class="image-placement-copy">
+          <details class="fold"><summary>Copy to the other label</summary><div class="image-placement-copy">
             <label class="fc-label" for="copyImageTarget">Match image placement on the other side</label>
             <select id="copyImageTarget" disabled aria-label="Image on the other side"></select>
             <button type="button" class="action-btn" id="btnCopyImagePlacement" disabled>Copy placement to Side B</button>
             <span class="editor-help">Copies position, size, rotation, flips, and crop. An existing image keeps its artwork.</span>
             <span class="editor-help" id="imagePlacementStatus" aria-live="polite"></span>
-          </div>
-          <div class="image-crop-controls">
+          </div></details>
+          <details class="fold"><summary>Crop and stretch</summary><div class="image-crop-controls">
             <p class="editor-help">Select an image layer, then adjust its crop directly on the canvas.</p>
             <div class="image-crop-actions">
               <button type="button" class="action-btn" id="btnStartCrop" disabled>Crop on canvas</button>
@@ -560,74 +468,120 @@ Recorded at: Studio Name</textarea>
               Stretch freely (corners and edge handles resize independently)
             </label>
             <span id="cropStatus" class="editor-help" aria-live="polite">Drag a crop corner to frame the image. The crop keeps its proportions.</span>
-          </div>
+          </div></details>
         </div>
       </div>
     </div><!-- end section-cover-art -->
 
-    <div class="scroll-section-divider"></div>
-
     <!-- ===== SHAPES SECTION ===== -->
-    <div class="scroll-section" id="section-shapes">
-      <div class="scroll-section-header">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><circle cx="12" cy="12" r="8"/><path d="M3 21 21 3"/></svg>
-        Shapes
-      </div>
-      <div class="tracklist-settings-card shape-tools-card">
+    <div class="tab-panel" data-panel="extras">
+    <div class="scroll-section" id="section-studio">
+      <div class="section-title"><h3>Logos</h3><label class="studio-upload-btn">Add your own<input type="file" id="studioLogoUpload" accept="image/*" hidden></label></div>
+      <div class="studio-logos-grid" id="studioLogosGrid"></div>
+      <div class="section-title"><h3>Stickers</h3><label class="switch-label">Logo and sticker color <input type="color" id="badgeColor" value="#0b0b0b"></label></div>
+      <div class="badge-grid" id="badgeGrid"></div>
+      <div id="section-shapes">
+        <div class="section-title"><h3>Shapes</h3></div>
         <div class="shape-tools-buttons">
-          <button type="button" class="action-btn" id="btnAddLineShape">+ Line</button>
-          <button type="button" class="action-btn" id="btnAddSquareShape">+ Square</button>
-          <button type="button" class="action-btn" id="btnAddCircleShape">+ Circle</button>
+          <button type="button" class="action-btn" id="btnAddSquareShape">Square</button>
+          <button type="button" class="action-btn" id="btnAddCircleShape">Circle</button>
+          <button type="button" class="action-btn" id="btnAddLineShape">Line</button>
         </div>
-        <label class="shape-color-row" for="shapeColorInput">
-          <span>Selected shape color</span>
-          <input type="color" id="shapeColorInput" value="#b4436c" disabled>
-        </label>
-        <span id="shapeColorStatus" class="editor-help" aria-live="polite">Select a line, square, or circle to change its color.</span>
+        <div class="paint-row" id="shapeFillRow"><label><input type="checkbox" id="shapeFillOn"> Fill</label><input type="color" id="shapeFill" aria-label="Fill color"></div>
+        <div class="paint-row"><label><input type="checkbox" id="shapeStrokeOn"> <span id="shapeStrokeName">Outline</span></label><input type="color" id="shapeStroke" aria-label="Outline color"></div>
+        <div class="field"><label for="shapeStrokeWidth" class="between"><span>Outline width</span><span id="shapeStrokeWidthValue"></span></label><input type="range" id="shapeStrokeWidth" min="0.1" max="5" step="0.05"></div>
+        <p class="editor-help" id="shapeStatus" role="status"></p>
+      </div>
+      <div id="section-barcode">
+        <div class="section-title"><h3>Barcode</h3><button type="button" class="action-btn" id="btnAddBarcode">Add barcode</button></div>
+        <div class="toggle-group" role="group" aria-label="Barcode type"><button type="button" class="tg-btn" id="barcodeStandard">Standard, 13 digits</button><button type="button" class="tg-btn" id="barcodeFree">Any text</button></div>
+        <div class="field"><label for="barcodeValue">Number or text</label><input type="text" id="barcodeValue" autocomplete="off"></div>
+        <div class="paint-row"><label for="barcodeBars">Bars</label><input type="color" id="barcodeBars"></div>
+        <div class="paint-row"><label for="barcodePaper">Background</label><input type="color" id="barcodePaper"></div>
+        <p class="editor-help" id="barcodeStatus" role="status"></p>
       </div>
     </div>
-
-    <div class="scroll-section-divider"></div>
-
-    <!-- ===== STUDIO SECTION ===== -->
-    <div class="scroll-section" id="section-studio">
-      <div class="scroll-section-header">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        Production Logos
-      </div>
-      <div class="studio-panel">
-        <div class="ca-header">
-          <div>
-            <span class="ca-title">Production Logos</span>
-            <span class="ca-breadcrumb">› Retro Cassette Badges</span>
-          </div>
-          <label class="studio-upload-btn" title="Upload custom logo image">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-            Upload
-            <input type="file" id="studioLogoUpload" accept="image/*" style="display:none;">
-          </label>
-        </div>
-        <div class="studio-logos-grid" id="studioLogosGrid">
-          <div class="studio-logo-item" data-logo="lo-fi" title="Lo-Fi Stereo Tape Badge">
-            <div class="studio-logo-preview">
-              <img src="assets/logos/logo_lofi.jpg" alt="Lo-Fi" class="studio-logo-img">
-            </div>
-            <span class="studio-logo-label">Lo-Fi Stereo</span>
-          </div>
-          <div class="studio-logo-item" data-logo="hifi" title="Hi-Fi Stereo Badge">
-            <div class="studio-logo-preview">
-              <img src="assets/logos/logo_hifi.jpg" alt="Hi-Fi" class="studio-logo-img">
-            </div>
-            <span class="studio-logo-label">Hi-Fi Stereo</span>
-          </div>
-        </div>
-      </div>
-    </div><!-- end section-studio -->
+    </div><!-- end extras -->
 
     </div><!-- end scroll-editor -->
 
   </div>
 </div>
+
+<footer class="dock">
+  <div class="canvas-toolbar">
+    <button type="button" class="tool-btn" id="btnUndo" title="Undo (Ctrl+Z / ⌘Z)" aria-label="Undo" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></button>
+    <button type="button" class="tool-btn" id="btnRedo" title="Redo (Ctrl+Y / Ctrl+Shift+Z / ⌘Shift+Z)" aria-label="Redo" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></button>
+    <button class="tool-btn" id="btnLayout" title="Guides" aria-label="Guides"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h18v18H3zM5 5v4h4V5zm6 0v4h4V5zm6 0v4h2V5zM5 11v4h4v-4zm6 0v4h4v-4zm6 0v4h2v-4zM5 17v2h4v-2zm6 0v2h4v-2zm6 0v2h2v-2z"/></svg></button>
+    <button class="tool-btn" id="btnColorControls" title="Artwork colors" aria-label="Artwork colors"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.7 17.7 8.3a8 8 0 1 1-11.4 0z"/></svg></button>
+  </div>
+  <div class="main-tabs" role="tablist" aria-label="Editor sections"><i class="tab-marker" id="tabMarker" aria-hidden="true"></i>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="tracks"><span>Songs</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="style"><span>Style</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="text"><span>Text</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="artwork"><span>Photo</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="extras"><span>Extras</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="layers"><span>Layers</span></button>
+      <button type="button" class="main-tab" role="tab" aria-selected="false" data-tab="label" id="tabLabel" hidden><span>Label</span></button>
+    </div>
+  <div class="canvas-zoom-controls" role="group" aria-label="Canvas zoom controls">
+          <button class="tool-btn" id="btnZoomOut" type="button" aria-label="Zoom out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13H5v-2h14v2z"/></svg></button>
+          <input id="canvasZoom" type="range" hidden min="30" max="200" step="10" value="100" aria-label="Canvas zoom">
+          <button class="tool-btn" id="btnZoomIn" type="button" aria-label="Zoom in"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>
+          <button class="tool-btn" id="btnZoomReset" type="button" title="Fit the piece to the window">100%</button>
+        </div>
+</footer>
+
+<div class="snackbar" id="snackbar" role="status" aria-live="polite"></div>
+<div class="drop-overlay" id="dropOverlay" aria-hidden="true"><p>Drop a picture, a font or a .jcard project</p></div>
+
+<dialog class="glass-dialog" id="pasteDialog" aria-labelledby="pasteTitle">
+  <h2 id="pasteTitle">Paste a song list</h2>
+  <textarea id="pasteTracksText" rows="10" aria-label="Song list" placeholder="Side A&#10;1. First song 3:45&#10;2. Second song 4:10&#10;Side B&#10;1. Third song 2:58"></textarea>
+  <label class="checkbox-label"><input type="checkbox" id="pasteSplit" checked> Split across both sides when none are marked</label>
+  <p class="editor-help" id="pasteSummary" aria-live="polite"></p>
+  <div class="dialog-actions"><button type="button" class="action-btn" data-close>Cancel</button><button type="button" class="action-btn primary" id="btnUsePasted">Replace my list</button></div>
+</dialog>
+
+<dialog class="glass-dialog" id="tapeDialog" aria-labelledby="tapeDialogTitle">
+  <h2 id="tapeDialogTitle">These songs are too long for the tape</h2>
+  <p id="tapeDialogText"></p>
+  <div class="dialog-actions"><button type="button" class="action-btn" id="btnPrintAnyway">Print anyway</button><button type="button" class="action-btn primary" id="btnFixTape">Fix the songs</button></div>
+</dialog>
+
+<dialog class="glass-dialog" id="designsDialog" aria-labelledby="designsTitle">
+  <h2 id="designsTitle">My designs</h2>
+  <p class="editor-help">Kept in this browser. Save a file as well if you want a backup.</p>
+  <div class="design-list" id="designList"></div>
+  <div class="dialog-actions"><button type="button" class="action-btn" data-close>Close</button><button type="button" class="action-btn primary" id="btnKeepDesign">Save current design here</button></div>
+</dialog>
+
+<dialog class="glass-dialog theme-dialog" id="themeDialog" aria-labelledby="themeTitle">
+  <h2 id="themeTitle">Background color</h2>
+  <p class="editor-help">Changes this page only, never your artwork.</p>
+  <div class="tape-presets" role="group" aria-label="Accent color presets">
+              <button type="button" data-tape-accent="#777777" style="--tape:#111111" aria-pressed="true">Black and white</button>
+              <button type="button" data-tape-accent="#2f5fc0" style="--tape:#2f5fc0" aria-pressed="false">Dusk</button>
+              <button type="button" data-tape-accent="#1b9a55" style="--tape:#1b9a55" aria-pressed="false">Forest</button>
+              <button type="button" data-tape-accent="#d8345f" style="--tape:#d8345f" aria-pressed="false">Rose</button>
+              <button type="button" data-tape-accent="#7d42e0" style="--tape:#7d42e0" aria-pressed="false">Violet</button>
+            </div>
+            <label class="shape-color-row" for="uiColorPicker"><span>Your own color</span><input type="color" id="uiColorPicker" value="#777777"></label>
+            <label class="shape-color-row" for="uiTextColorPicker"><span>Text color in light mode</span><input type="color" id="uiTextColorPicker" value="#111111"></label>
+            <button type="button" class="action-btn" id="btnResetUiColor">Reset</button>
+            <span id="uiColorStatus" class="editor-help" role="status" aria-live="polite"></span>
+  <div class="dialog-actions"><button type="button" class="action-btn primary" data-close>Done</button></div>
+</dialog>
+
+<dialog class="glass-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
+  <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+  <dl class="shortcut-list">
+    <dt>1 to 4</dt><dd>Switch piece</dd><dt>T</dt><dd>Add text</dd><dt>Arrow keys</dt><dd>Move the selected item, with Shift for bigger steps</dd>
+    <dt>Ctrl D</dt><dd>Duplicate</dd><dt>[ and ]</dt><dd>Send back, bring forward</dd><dt>L</dt><dd>Lock or unlock the selected item</dd><dt>Delete</dt><dd>Delete the selected item</dd>
+    <dt>Ctrl Z</dt><dd>Undo</dd><dt>Ctrl Shift Z</dt><dd>Redo</dd><dt>Ctrl S</dt><dd>Save a project file</dd><dt>Ctrl P</dt><dd>Print or save a PDF</dd><dt>Ctrl V</dt><dd>Paste a picture</dd>
+  </dl>
+  <div class="dialog-actions"><button type="button" class="action-btn primary" data-close>Close</button></div>
+</dialog>
 
 <!-- Print Preview -->
 <div class="print-preview-overlay" id="printPreviewModal" aria-hidden="true">
@@ -635,7 +589,7 @@ Recorded at: Studio Name</textarea>
     <header class="print-preview-header">
       <div>
         <h2 id="printPreviewTitle">A4 Print Preview</h2>
-        <p>Drag placement is optional. Use Auto-pack to restore the print-ready layout.</p>
+        <p>Turn on manual placement to move pieces or add copies.</p>
       </div>
       <button class="modal-3d-close" id="printPreviewClose" type="button" aria-label="Close print preview">×</button>
     </header>
@@ -647,7 +601,7 @@ Recorded at: Studio Name</textarea>
       <label class="print-manual-toggle"><input type="checkbox" id="printShowCutMarks" checked><span>Show cut marks</span></label>
       <button class="action-btn" id="printAutoPack" type="button">Auto-pack page</button>
       <p class="print-manual-warning" id="printManualWarning" role="status" aria-live="polite" hidden>
-        Select artwork to move or resize it. Dimensions are actual printed millimetres at 100% / Actual size. Auto-pack restores standard cassette sizes.
+        Sizes are real printed millimetres when you print at 100% / Actual size. Auto-pack sets every piece to its true size and keeps your copies.
       </p>
     </div>
     <div id="printSizeControls" class="print-size-controls" hidden>
@@ -656,6 +610,12 @@ Recorded at: Studio Name</textarea>
       <label>Height (mm) <input id="printItemHeight" type="number" min="5" max="210" step="0.1"></label>
       <label><input id="printLockRatio" type="checkbox" checked> Keep proportions</label>
       <button id="printResetSize" class="action-btn" type="button">Reset size</button>
+      <button id="printTurnItem" class="action-btn" type="button">Turn</button>
+      <div class="print-copies">
+        <button id="printAddCopy" class="action-btn primary" type="button">Add a copy</button>
+        <button id="printAddSet" class="action-btn" type="button">Add a full set</button>
+        <button id="printRemoveCopy" class="action-btn" type="button" disabled>Remove copy</button>
+      </div>
     </div>
     <div class="print-page-viewport">
       <div class="print-page" id="printPage" aria-label="A4 landscape print page">
@@ -684,8 +644,8 @@ Recorded at: Studio Name</textarea>
   <div class="modal-3d" role="dialog" aria-modal="true" aria-labelledby="modal3dTitle">
     <div class="modal-3d-head">
       <div>
-        <strong id="modal3dTitle">Cassette labels</strong>
-        <span class="modal-3d-hint">Drag to rotate · Shift/right-drag to move · scroll to zoom</span>
+        <strong id="modal3dTitle">Your cassette</strong>
+        <span class="modal-3d-hint">Drag to turn it, scroll to zoom</span>
       </div>
       <button class="modal-3d-close" id="modal3dClose" type="button" aria-label="Close 3D preview">×</button>
     </div>
@@ -707,31 +667,41 @@ Recorded at: Studio Name</textarea>
         <button id="view3d_sideB" type="button" aria-pressed="false">Side B</button>
       </div>
       <button id="view3d_label" class="active preview-label-toggle" type="button" aria-pressed="true">Label artwork on</button>
+      <button id="view3d_window" class="active preview-label-toggle" type="button" aria-pressed="true" title="Show the label with its tape window cut out">Tape window</button>
+      <button id="view3d_play" class="preview-label-toggle" type="button" aria-pressed="false">Play tape</button>
       <label class="preview-zoom-control" for="view3d_zoom">
         <span>Zoom</span>
         <input id="view3d_zoom" type="range" min="0" max="100" value="42" aria-label="Zoom cassette preview">
       </label>
       <button id="view3d_reset" type="button">Reset view</button>
+      <button id="view3d_photo" type="button">Save picture</button>
       <button id="view3d_auto" type="button" aria-pressed="false">Auto-rotate off</button>
     </div>
   </div>
 </div>
 
 
-<script src="js/state.js?v=20261008-print-7"></script>
-<script src="js/canvas.js?v=20261008-print-7"></script>
-<script src="js/export.js?v=20261008-print-7"></script>
-<script src="js/storage.js?v=20261008-print-7"></script>
-<script src="js/fonts.js?v=20261008-print-7"></script>
-<script src="js/ui.js?v=20261008-print-7"></script>
-<script src="js/image-placement.js?v=20261008-print-7"></script>
-<script src="js/typography.js?v=20261008-print-7"></script>
-<script src="js/project-file.js?v=20261008-print-7"></script>
-<script src="js/history.js?v=20261008-print-7"></script>
-<script src="js/recovery.js?v=20261008-print-7"></script>
-<script src="js/tutorial.js?v=20261008-print-7"></script>
+<script src="js/state.js?v=20261223-care-4"></script>
+<script src="js/canvas.js?v=20261223-care-4"></script>
+<script src="js/export.js?v=20261223-care-4"></script>
+<script src="js/storage.js?v=20261223-care-4"></script>
+<script src="js/fonts.js?v=20261223-care-4"></script>
+<script src="js/logos.js?v=20261223-care-4"></script>
+<script src="js/ui.js?v=20261223-care-4"></script>
+<script src="js/image-placement.js?v=20261223-care-4"></script>
+<script src="js/typography.js?v=20261223-care-4"></script>
+<script src="js/project-file.js?v=20261223-care-4"></script>
+<script src="js/history.js?v=20261223-care-4"></script>
+<script src="js/recovery.js?v=20261223-care-4"></script>
+<script src="js/studio.js?v=20261223-care-4"></script>
+<script src="js/labels.js?v=20261223-care-4"></script>
+<script src="js/designs.js?v=20261223-care-4"></script>
+<script src="js/tutorial.js?v=20261223-care-4"></script>
+<script src="js/welcome.js?v=20261223-care-4"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/3d.js?v=20261008-print-7"></script>
+<script src="js/3d.js?v=20261223-care-4"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
+<script src="js/dots.js?v=20261223-care-4"></script>
 
 </body>
 </html>
